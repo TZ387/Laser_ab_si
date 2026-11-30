@@ -159,7 +159,7 @@ With both parts together, the loop does the following at each time $t = n\Delta 
 |---|---|
 | [src/Tissue.jl](src/Tissue.jl) | `Tissue`: optical, thermal and mechanical properties (defaults from the paper's Table 1) |
 | [src/Cavity.jl](src/Cavity.jl) | Equation of state of the cavity, `cavity_state`, `ablation_temperature` |
-| [src/Solver.jl](src/Solver.jl) | `Laser` pulse train, `run_simulation`, `ablation_threshold`, `coagulation_depth` |
+| [src/Solver.jl](src/Solver.jl) | `Laser` pulse train, `run_simulation` (CPU or GPU), `ablation_threshold`, `coagulation_depth` |
 | [src/Plotting.jl](src/Plotting.jl) | `plot_results` (GLMakie) |
 | [Examples/](Examples) | Runnable scripts for single pulses, ablation thresholds and pulse trains |
 | [test/runtests.jl](test/runtests.jl) | Tests |
@@ -180,6 +180,8 @@ plot_results(res)
 ```
 
 `run_simulation` returns the probe temperatures over time, the temperature profiles at the snapshot times, the peak temperature and final damage `Ω` in each cell, and the time at which ablation starts (`nothing` if it does not).
+
+With `use_gpu = true`, `run_simulation` and `ablation_threshold` run the time loop on an NVIDIA GPU with [CUDA.jl](https://cuda.juliagpu.org/), in double precision like the CPU. This needs an NVIDIA GPU with a current driver. The results are ordinary arrays either way and agree with the CPU to rounding error. Each time step launches a few GPU kernels and reads back the maximum temperature for the ablation check, which costs about 0.1 ms whatever the grid size, so the GPU pays off only on large grids. On an RTX 2060, compared with one CPU core, the GPU is slower below about 10⁴ cells and about ten times faster at 10⁵ to 10⁶ cells. Example 1, with 400 cells, takes 2 s on the GPU and 0.04 s on the CPU. The first GPU run in a Julia session takes about 10 s longer, while CUDA starts and compiles the kernels.
 
 ## Running
 

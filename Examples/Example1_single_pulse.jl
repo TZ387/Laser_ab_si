@@ -16,6 +16,7 @@ res = run_simulation(tissue, laser;
     T_initial = 36.0,     # Initial temperature [°C]
     probes = [0, 10e-6, 20e-6, 30e-6],               # Depths of the temperature probes [m]
     snapshots = [300e-6, 600e-6, 900e-6, 1200e-6],   # Times of the temperature profiles [s]
+    use_gpu = false,      # Run the time loop on an NVIDIA GPU (needs CUDA)
 )
 
 println("Ablation temperature:     ", round(ablation_temperature(tissue), digits = 1), " °C")

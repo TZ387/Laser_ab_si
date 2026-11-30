@@ -7,8 +7,10 @@ authors = ["Tilen Žel"]
 projects = ["test"]
 
 [deps]
+CUDA = "052768ef-5323-5732-b1bb-66c8b64840ba"
 GLMakie = "e9467ef8-e4e7-5192-8a1a-b1aee30e663a"
 
 [compat]
+CUDA = "6.5.0"
 GLMakie = "0.13"
 julia = "1.12"

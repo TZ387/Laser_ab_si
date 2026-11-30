@@ -20,6 +20,7 @@ res = run_simulation(tissue, laser;
     probes = [0, 20e-6, 50e-6, 100e-6],   # Depths of the temperature probes [m]
     snapshots = [t_last],                 # Times of the temperature profiles [s]
     record_every = 5,                     # Record the probes every 5 time steps
+    use_gpu = false,                      # Run the time loop on an NVIDIA GPU (needs CUDA)
 )
 
 println("Peak surface temperature: ", round(res.T_peak[1], digits = 1), " °C")

@@ -1,3 +1,5 @@
+using CUDA: CUDA, CuArray
+
 const R_gas = 8.314  # Molar gas constant [J/(mol·K)]
 
 # Train of flat-top laser pulses
@@ -35,29 +37,33 @@ struct SimulationResult
     t_ablation :: Union{Float64, Nothing}  # Onset of ablation (p ≥ σc), where the simulation stops
 end
 
-# One explicit time step: absorbed laser energy and conduction, converted to a temperature rise with eq. (8)
-function step!(T_new, T, m::Tissue, F, absorbed, dt, dz)
+# Temperature of cell i after one explicit time step: absorbed laser energy and conduction, converted to a
+# temperature rise with eq. (8). Broadcast over the cell indices, so the same code runs on the CPU and the GPU.
+Base.@propagate_inbounds function stepped_temperature(T, i, m::Tissue, F, absorbed, g)
     N = length(T)
-    g = m.k * dt / dz^2
-    for i in 1:N
-        T_up = T[max(i - 1, 1)]                       # insulated surface: ghost point equal to the surface cell
-        T_down = i < N ? T[i + 1] : 2T[N] - T[N - 1]  # bottom: thermal gradient extrapolated into the depth
-        ΔQ = F * absorbed[i] + g * (T_up - 2T[i] + T_down)  # [J/m³]
-        T_new[i] = T[i] + ΔQ / (m.rho * effective_heat_capacity(m, T[i]))
-    end
+    T_up = T[max(i - 1, 1)]                       # insulated surface: ghost point equal to the surface cell
+    T_down = i < N ? T[i + 1] : 2T[N] - T[N - 1]  # bottom: thermal gradient extrapolated into the depth
+    ΔQ = F * absorbed[i] + g * (T_up - 2T[i] + T_down)  # [J/m³]
+    return T[i] + ΔQ / (m.rho * effective_heat_capacity(m, T[i]))
 end
 
 """
     run_simulation(tissue, laser; t_end, dt, depth, dz, T_initial = 36.0,
-                   probes = [], snapshots = [], record_every = 1)
+                   probes = [], snapshots = [], record_every = 1, use_gpu = false)
 
 Simulate the 1D temperature field from `t = 0` to `t_end` [s] with time step `dt` [s] on cells of
 size `dz` [m] down to `depth` [m]. The simulation stops at the onset of ablation. The temperature at
 the `probes` depths [m] is recorded every `record_every` steps, and the whole profile at the
-`snapshots` times [s].
+`snapshots` times [s]. With `use_gpu = true` the time loop runs on an NVIDIA GPU with CUDA.jl; the
+results are ordinary arrays either way.
 """
-function run_simulation(m::Tissue, l::Laser; t_end, dt, depth, dz, T_initial = 36.0,
-                        probes = Float64[], snapshots = Float64[], record_every = 1)
+function run_simulation(m::Tissue, l::Laser; use_gpu = false, kwargs...)
+    use_gpu && !CUDA.functional() && error("use_gpu = true, but CUDA.jl found no usable NVIDIA GPU")
+    return run_simulation(m, l, use_gpu ? CuArray : Array; kwargs...)  # the array type as an argument keeps the loop type-stable
+end
+
+function run_simulation(m::Tissue, l::Laser, ::Type{A}; t_end, dt, depth, dz, T_initial = 36.0,
+                        probes = Float64[], snapshots = Float64[], record_every = 1) where {A}
     l.n_pulses == 1 || 0 < l.duration * l.rep_rate < 1 ||
         error("n_pulses > 1 needs a rep_rate at which the pulses do not overlap")
     dt_max = m.rho * (m.w * m.cw + (1 - m.w) * m.cs) * dz^2 / (2 * m.k)  # eq. (13)
@@ -65,18 +71,19 @@ function run_simulation(m::Tissue, l::Laser; t_end, dt, depth, dz, T_initial = 3
 
     N = round(Int, depth / dz)
     z = ((1:N) .- 0.5) .* dz
-    absorbed = [(exp(-m.mu * (i - 1) * dz) - exp(-m.mu * i * dz)) / dz for i in 1:N]  # Beer's law per unit fluence [1/m]
+    absorbed = A([(exp(-m.mu * (i - 1) * dz) - exp(-m.mu * i * dz)) / dz for i in 1:N])  # Beer's law per unit fluence [1/m]
+    g = m.k * dt / dz^2
     T_abl = ablation_temperature(m) + T_K
     Ea_R = m.Ea / R_gas
     probes = collect(Float64, probes)
     probe_i = [clamp(floor(Int, d / dz + 0.5), 1, N - 1) for d in probes]  # linear interpolation between cell centres
-    probe_w = [clamp((d - z[i]) / dz, 0.0, 1.0) for (d, i) in zip(probes, probe_i)]
+    probe_w = A([clamp((d - z[i]) / dz, 0.0, 1.0) for (d, i) in zip(probes, probe_i)])
     snap_steps = sort(round.(Int, snapshots ./ dt))
 
-    T = fill(T_initial + T_K, N)
+    T = A(fill(T_initial + T_K, N))
     T_new = similar(T)
     T_peak = copy(T)
-    Omega = zeros(N)
+    Omega = zero(T)
     t_rec, T_rec, t_snap, T_snap = Float64[], Float64[], Float64[], Float64[]
     t_ablation = nothing
     js = 1
@@ -86,11 +93,11 @@ function run_simulation(m::Tissue, l::Laser; t_end, dt, depth, dz, T_initial = 3
         ablating = maximum(T) >= T_abl
         if n % record_every == 0 || n == nsteps || ablating
             push!(t_rec, t)
-            append!(T_rec, ((1 - w) * T[i] + w * T[i + 1] - T_K for (i, w) in zip(probe_i, probe_w)))
+            append!(T_rec, Array(@. (1 - probe_w) * T[probe_i] + probe_w * T[probe_i + 1] - T_K))
         end
         while js <= length(snap_steps) && snap_steps[js] <= n
             push!(t_snap, t)
-            append!(T_snap, T .- T_K)
+            append!(T_snap, Array(T) .- T_K)
             js += 1
         end
         if ablating
@@ -99,16 +106,15 @@ function run_simulation(m::Tissue, l::Laser; t_end, dt, depth, dz, T_initial = 3
         end
         n == nsteps && break
 
-        step!(T_new, T, m, delivered_fluence(l, t, dt), absorbed, dt, dz)
-        copyto!(T, T_new)
-        for i in 1:N
-            Omega[i] += m.A * exp(-Ea_R / T[i]) * dt
-            T_peak[i] = max(T_peak[i], T[i])
-        end
+        T_new .= stepped_temperature.(Ref(T), eachindex(T), Ref(m), delivered_fluence(l, t, dt), Ref(absorbed), g)
+        T, T_new = T_new, T
+        Omega .+= m.A .* exp.(-Ea_R ./ T) .* dt
+        T_peak .= max.(T_peak, T)
     end
 
     return SimulationResult(z, t_rec, probes, permutedims(reshape(T_rec, length(probes), length(t_rec))),
-                            t_snap, reshape(T_snap, N, length(t_snap)), T_peak .- T_K, T .- T_K, Omega, t_ablation)
+                            t_snap, reshape(T_snap, N, length(t_snap)), Array(T_peak) .- T_K, Array(T) .- T_K,
+                            Array(Omega), t_ablation)
 end
 
 """

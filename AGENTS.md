@@ -11,7 +11,7 @@ Instructions for AI coding agents working in this repository.
 - `src/LaserAblation.jl` — top-level module. Includes the source files and exports the public API; a new public function must be exported here.
 - `src/Tissue.jl` — `Tissue`: tissue and water properties, with defaults from the paper's Table 1.
 - `src/Cavity.jl` — equation of state of the water-filled cavity: saturation pressure, relative volume, effective heat capacity, `cavity_state`, `ablation_temperature`.
-- `src/Solver.jl` — `Laser`, `SimulationResult`, the explicit time stepping (`step!`, `run_simulation`), `ablation_threshold`, `coagulation_depth`.
+- `src/Solver.jl` — `Laser`, `SimulationResult`, the explicit time stepping on the CPU or a CUDA GPU (`stepped_temperature`, `run_simulation`), `ablation_threshold`, `coagulation_depth`.
 - `src/Plotting.jl` — `plot_results` (GLMakie).
 - `Examples/` — runnable scripts for end users (see below).
 - `test/` — test suite, entry point `runtests.jl`. `test/Project.toml` is part of a Pkg workspace and shares the root `Manifest.toml`.
@@ -48,10 +48,10 @@ julia --project=. -e 'using Pkg; Pkg.test()'              # run the tests
 julia --project=. Examples/Example1_single_pulse.jl       # run an example
 ```
 
-- Match the testing to the change. Run the full test suite after changes that can affect results, such as to the solver, the equation of state or the tissue defaults; it takes about 20 seconds. A small mechanical change, such as a rename, a moved constant, a comment or the docs, needs at most a check that the package loads, and no extra verification scripts. There is no CI, and none should be added; the tests are run locally.
+- Match the testing to the change. Run the full test suite after changes that can affect results, such as to the solver, the equation of state or the tissue defaults; it takes under a minute. A small mechanical change, such as a rename, a moved constant, a comment or the docs, needs at most a check that the package loads, and no extra verification scripts. There is no CI, and none should be added; the tests are run locally.
 - The tests compare the code with exact references (the analytic heat-diffusion solution, energy conservation, the equation of state), not with the paper's figures, which are partly wrong. Keep it that way when adding tests.
 - The tests do not run the examples. After a change to the public API or to an example, run the affected examples.
-- The first load precompiles GLMakie and can take several minutes.
+- The first load precompiles GLMakie and CUDA and can take several minutes.
 - The examples open GLMakie windows, so they need a display; each runs in a few seconds. To run one without windows, call `GLMakie.activate!(visible = false)` before `include`-ing it.
 
 ## Things to know before changing the code
@@ -61,5 +61,5 @@ julia --project=. Examples/Example1_single_pulse.jl       # run an example
 - **Grid.** Cell-centred finite volumes: cell `i` spans `[(i - 1)dz, i dz]` and has its centre at `(i - 1/2)dz`. Beer's law is integrated exactly over each cell and conduction is written as fluxes between cells, so energy is conserved exactly; the energy-conservation test relies on this.
 - **State.** Only `T` and `Omega` are stored per cell. The cavity pressure, volume and vapour fraction are functions of `T` alone and are computed when needed. The onset-of-ablation check compares `T` with `ablation_temperature`, which relies on the pressure increasing monotonically with `T`.
 - **Stability.** `run_simulation` checks `dt` against the stability limit for the heat capacity below 100 °C. That is sufficient only while the effective heat capacity above 100 °C is not smaller, which holds for the skin defaults.
-- **Time loop.** `T` is updated in place with `copyto!` rather than by swapping arrays: the probe generator captures `T`, and reassigning a captured variable would box it and make the loop type-unstable.
+- **GPU.** `use_gpu = true` runs the time loop on an NVIDIA GPU with CUDA.jl, in double precision like the CPU. Both share the same loop: `run_simulation` passes the array type (`Array` or `CuArray`) to an inner method, which keeps the loop type-stable, and the loop consists only of broadcasts and reductions, with `stepped_temperature` broadcast over the cell indices. Keep it that way, as scalar indexing into device arrays fails. `stepped_temperature` is `@propagate_inbounds` so that the broadcast drops its bounds checks; without it the CPU step is about 15 % slower. The GPU test compares the GPU with the CPU and is skipped when no usable GPU is present.
 - **Dependencies.** `Manifest.toml` belongs in the repository and also covers `test/Project.toml`, and every dependency in `Project.toml` has a `[compat]` entry. Change them only when the task is a dependency change.

@@ -1,5 +1,6 @@
 using LaserAblation
 using LaserAblation: effective_heat_capacity, T_K
+using CUDA: CUDA
 using SpecialFunctions
 using Test
 
@@ -79,5 +80,20 @@ end
 
         z_coag = [coagulation_depth(run_simulation(skin, laser(F); t_end = 5.3e-3, grid...)) for F in (0.3e4, 0.6e4)]
         @test 0 < z_coag[1] < z_coag[2]  # paper Fig. 6
+    end
+
+    @testset "GPU matches the CPU" begin
+        if CUDA.functional()
+            # Through boiling up to the onset of ablation, with probes and snapshots
+            laser = Laser(fluence = 0.6e4, duration = 300e-6, n_pulses = 3, rep_rate = 1e3)
+            kw = (t_end = 4e-3, dt = 1e-6, depth = 200e-6, dz = 0.5e-6, probes = [0, 5e-6], snapshots = [1e-3])
+            gpu, cpu = run_simulation(skin, laser; kw..., use_gpu = true), run_simulation(skin, laser; kw...)
+            @test gpu.t_ablation == cpu.t_ablation !== nothing
+            for f in (:T_probe, :T_snapshot, :T_peak, :T, :Omega)
+                @test getfield(gpu, f) ≈ getfield(cpu, f) rtol = 1e-12
+            end
+        else
+            @test_skip CUDA.functional()
+        end
     end
 end
