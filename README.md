@@ -1,1 +1,1 @@
-a
+A laser simulation for high-absorption lasers that will include ablation and changes in absorption coefficient.
