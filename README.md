@@ -14,11 +14,11 @@ This section describes exactly what the code computes, so neither the code nor t
 
 ### 1. Light absorption and heat diffusion
 
-In this part the tissue is a homogeneous medium. Everything is one-dimensional in the depth $z$, with $z = 0$ at the surface. The laser spot is much wider than the heated layer (tens of µm), so heat flows only in depth, and the only property of the beam that matters is its fluence (energy per unit area).
+In this part the tissue is a homogeneous medium. Everything is one-dimensional in the depth $z$, with $z = 0$ at the surface. The laser spot is much wider than the heated layer (tens of µm), so heat flows only in depth, and the only property of the beam that matters is the intensity $I_0(t)$ (power per unit area) entering the surface.
 
 #### Light absorption
 
-The laser emits flat-top pulses of duration $\tau$ and fluence $F$. The intensity entering the tissue is therefore $I_0 = F/\tau$ during a pulse and 0 between pulses, whose spacing is set by `rep_rate`. Inside the tissue the light is attenuated according to Beer's law,
+The intensity can be given in three ways. A `Laser` is a train of flat-top pulses of duration $\tau$ and fluence $F$ (energy per unit area): $I_0 = F/\tau$ during a pulse and 0 between pulses, whose spacing is set by `rep_rate`. Any other temporal shape can be given as a function $I_0(t)$, or as a vector with the intensity in each time step. Inside the tissue the light is attenuated according to Beer's law,
 
 $$I(z, t) = I_0(t)\, e^{-\mu z},$$
 
@@ -26,7 +26,7 @@ where $\mu$ is the absorption coefficient. For skin at 2.94 µm it is 300 mm⁻�
 
 $$S(z, t) = -\frac{\partial I}{\partial z} = \mu I_0(t)\, e^{-\mu z} \qquad [\mathrm{W/m^3}].$$
 
-Surface reflection and scattering are not modelled; $F$ is the fluence that enters the tissue.
+Surface reflection and scattering are not modelled; $I_0$ is the intensity that enters the tissue.
 
 #### Heat diffusion
 
@@ -44,11 +44,11 @@ The tissue from the surface down to `depth` is divided into $N$ = `depth`/`dz` c
 
 The code works with energy. In each time step it computes the heat $\Delta Q_i$ per unit volume [J/m³] that cell $i$ gains. There are two contributions.
 
-**Absorbed light.** The fluence delivered in the step is $F_{\rm step} = \int I_0\, dt$ over the step, i.e. $I_0$ times the time the step overlaps a pulse. During the step, the light energy per unit area entering the cell through its upper face is $F_{\rm step}\, e^{-\mu(i-1)\Delta z}$, and the energy leaving through its lower face is $F_{\rm step}\, e^{-\mu i \Delta z}$. The difference stays in the cell. Dividing it by the cell thickness gives the absorbed energy per unit volume:
+**Absorbed light.** The fluence delivered in the step is $F_{\rm step} = \int I_0\, dt$ over the step. For a `Laser` it is exact: $I_0$ times the time the step overlaps a pulse. For a function it is $I_0$ at the middle of the step times $\Delta t$ (midpoint rule), which is accurate when $I_0$ changes little within a step. For a vector it is element $n$ times $\Delta t$ in step $n$, from $(n-1)\Delta t$ to $n\Delta t$, and 0 after the end of the vector. During the step, the light energy per unit area entering the cell through its upper face is $F_{\rm step}\, e^{-\mu(i-1)\Delta z}$, and the energy leaving through its lower face is $F_{\rm step}\, e^{-\mu i \Delta z}$. The difference stays in the cell. Dividing it by the cell thickness gives the absorbed energy per unit volume:
 
 $$\Delta Q_i^{\rm abs} = F_{\rm step}\, a_i, \qquad a_i = \frac{e^{-\mu (i-1)\Delta z} - e^{-\mu i \Delta z}}{\Delta z}.$$
 
-This is the source $S$ integrated exactly over the cell and over the step. As a result, the cells together absorb exactly the delivered energy, however coarse the grid and also when $\Delta t$ does not divide the pulse duration. Evaluating $S$ at the cell centre instead would not do this, because $\mu\Delta z$ = 0.15 is not small at $\Delta z$ = 0.5 µm.
+This is the source $S$ integrated exactly over the cell. As a result, the cells together absorb exactly the delivered fluence $F_{\rm step}$, however coarse the grid, and for a `Laser` also when $\Delta t$ does not divide the pulse duration. Evaluating $S$ at the cell centre instead would not do this, because $\mu\Delta z$ = 0.15 is not small at $\Delta z$ = 0.5 µm.
 
 **Conduction.** By Fourier's law, the heat flux from cell $i - 1$ to cell $i$ is $k\,(T_{i-1} - T_i)/\Delta z$ [W/m²]. Over one step, the heat flowing in from the cell above minus the heat flowing out to the cell below, per unit volume, is
 
@@ -145,7 +145,7 @@ With both parts together, the loop does the following at each time $t = n\Delta 
 ### Quantities derived from runs
 
 - **Coagulation depth** (`coagulation_depth`): the depth at which $\Omega$ drops through 0.5, interpolated linearly in $\log\Omega$ between cell centres. It is 0 if the surface cell has $\Omega < 0.5$.
-- **Ablation threshold** (`ablation_threshold`): the lowest pulse fluence at which ablation starts. Each trial runs only until the end of the last pulse, because without a heat source the maximum temperature can only fall. Starting from 1 J/cm², the fluence is doubled until ablation occurs and then bisected down to `tol` (default 1 J/m², i.e. 10⁻⁴ J/cm²).
+- **Ablation threshold** (`ablation_threshold`): the lowest fluence at which ablation starts for a given temporal shape of the intensity. For a `Laser` it is the fluence of one pulse. A function or a vector is scaled, and the threshold is the fluence delivered up to `t_end`. Each trial runs only until `t_end`, which defaults to the end of the last pulse or of the vector and must be given for a function. Later times are not needed, because without a heat source the maximum temperature can only fall. Starting from 1 J/cm², the fluence is doubled until ablation occurs and then bisected down to `tol` (default 1 J/m², i.e. 10⁻⁴ J/cm²).
 
 ### Notes on the implementation
 
@@ -159,9 +159,9 @@ With both parts together, the loop does the following at each time $t = n\Delta 
 |---|---|
 | [src/Tissue.jl](src/Tissue.jl) | `Tissue`: optical, thermal and mechanical properties (defaults from the paper's Table 1) |
 | [src/Cavity.jl](src/Cavity.jl) | Equation of state of the cavity, `cavity_state`, `ablation_temperature` |
-| [src/Solver.jl](src/Solver.jl) | `Laser` pulse train, `run_simulation` (CPU or GPU), `ablation_threshold`, `coagulation_depth` |
+| [src/Solver.jl](src/Solver.jl) | `Laser` pulse train or any intensity $I_0(t)$, `run_simulation` (CPU or GPU), `ablation_threshold`, `coagulation_depth` |
 | [src/Plotting.jl](src/Plotting.jl) | `plot_results` (GLMakie) |
-| [Examples/](Examples) | Runnable scripts for single pulses, ablation thresholds and pulse trains |
+| [Examples/](Examples) | Runnable scripts for single pulses, ablation thresholds, pulse trains and other pulse shapes |
 | [test/runtests.jl](test/runtests.jl) | Tests |
 
 Units are SI, temperatures are in °C.
@@ -180,6 +180,8 @@ plot_results(res)
 ```
 
 `run_simulation` returns the probe temperatures over time, the temperature profiles at the snapshot times, the peak temperature and final damage `Ω` in each cell, and the time at which ablation starts (`nothing` if it does not).
+
+Instead of a `Laser`, `run_simulation` and `ablation_threshold` accept any temporal shape of the intensity [W/m²]: a function of time, such as `t -> t < 300e-6 ? 2e7 : 0.0`, or a vector whose element `n` is the intensity from `(n - 1)dt` to `n dt`, zero after its end (Example 4). For a function, `ablation_threshold` needs `t_end`, the end of the irradiation.
 
 With `use_gpu = true`, `run_simulation` and `ablation_threshold` run the time loop on an NVIDIA GPU with [CUDA.jl](https://cuda.juliagpu.org/), in double precision like the CPU. This needs an NVIDIA GPU with a current driver. The results are ordinary arrays either way and agree with the CPU to rounding error. Each time step launches a few GPU kernels and reads back the maximum temperature for the ablation check, which costs about 0.1 ms whatever the grid size, so the GPU pays off only on large grids. On an RTX 2060, compared with one CPU core, the GPU is slower below about 10⁴ cells and about ten times faster at 10⁵ to 10⁶ cells. Example 1, with 400 cells, takes 2 s on the GPU and 0.04 s on the CPU. The first GPU run in a Julia session takes about 10 s longer, while CUDA starts and compiles the kernels.
 

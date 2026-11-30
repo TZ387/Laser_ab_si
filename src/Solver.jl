@@ -8,13 +8,25 @@ Base.@kwdef struct Laser
     duration :: Float64          # Pulse duration [s]
     n_pulses :: Int     = 1      # Number of pulses
     rep_rate :: Float64 = 0.0    # Repetition rate [Hz], needed when n_pulses > 1
+    function Laser(fluence, duration, n_pulses, rep_rate)
+        n_pulses == 1 || 0 < duration * rep_rate < 1 ||
+            error("n_pulses > 1 needs a rep_rate at which the pulses do not overlap")
+        return new(fluence, duration, n_pulses, rep_rate)
+    end
 end
 
 pulse_start(l::Laser, j) = j == 0 ? 0.0 : j / l.rep_rate  # j = 0, 1, …, n_pulses - 1
-irradiation_end(l::Laser) = pulse_start(l, l.n_pulses - 1) + l.duration
 
-# Fluence delivered in the time step [t, t + dt]
-function delivered_fluence(l::Laser, t, dt)
+# End of the irradiation [s] by a Laser or an intensity vector; an intensity function has none
+irradiation_end(l::Laser, _) = pulse_start(l, l.n_pulses - 1) + l.duration
+irradiation_end(I::AbstractVector, dt) = length(I) * dt
+irradiation_end(_, _) = error("an intensity function needs t_end")
+
+# Fluence [J/m²] delivered in time step n, from n dt to (n + 1)dt, by a Laser, an intensity vector or an intensity function
+delivered_fluence(I::AbstractVector, n, dt) = get(I, n + 1, 0.0) * dt  # zero after the end of the vector
+delivered_fluence(I, n, dt) = I((n + 0.5) * dt) * dt                    # midpoint rule
+function delivered_fluence(l::Laser, n, dt)
+    t = n * dt
     j0 = l.n_pulses == 1 ? 0 : clamp(floor(Int, t * l.rep_rate), 0, l.n_pulses - 1)
     overlap = 0.0
     for j in j0:min(j0 + 1, l.n_pulses - 1)
@@ -52,20 +64,20 @@ end
                    probes = [], snapshots = [], record_every = 1, use_gpu = false)
 
 Simulate the 1D temperature field from `t = 0` to `t_end` [s] with time step `dt` [s] on cells of
-size `dz` [m] down to `depth` [m]. The simulation stops at the onset of ablation. The temperature at
-the `probes` depths [m] is recorded every `record_every` steps, and the whole profile at the
-`snapshots` times [s]. With `use_gpu = true` the time loop runs on an NVIDIA GPU with CUDA.jl; the
-results are ordinary arrays either way.
+size `dz` [m] down to `depth` [m]. `laser` is the intensity entering the tissue: a `Laser`, a
+function `I(t)` [W/m²] of the time [s], or a vector whose element `n` is the intensity [W/m²] from
+`(n - 1)dt` to `n dt`, zero after its end. The simulation stops at the onset of ablation. The
+temperature at the `probes` depths [m] is recorded every `record_every` steps, and the whole profile
+at the `snapshots` times [s]. With `use_gpu = true` the time loop runs on an NVIDIA GPU with CUDA.jl;
+the results are ordinary arrays either way.
 """
-function run_simulation(m::Tissue, l::Laser; use_gpu = false, kwargs...)
+function run_simulation(m::Tissue, l; use_gpu = false, kwargs...)
     use_gpu && !CUDA.functional() && error("use_gpu = true, but CUDA.jl found no usable NVIDIA GPU")
     return run_simulation(m, l, use_gpu ? CuArray : Array; kwargs...)  # the array type as an argument keeps the loop type-stable
 end
 
-function run_simulation(m::Tissue, l::Laser, ::Type{A}; t_end, dt, depth, dz, T_initial = 36.0,
+function run_simulation(m::Tissue, l, ::Type{A}; t_end, dt, depth, dz, T_initial = 36.0,
                         probes = Float64[], snapshots = Float64[], record_every = 1) where {A}
-    l.n_pulses == 1 || 0 < l.duration * l.rep_rate < 1 ||
-        error("n_pulses > 1 needs a rep_rate at which the pulses do not overlap")
     dt_max = m.rho * (m.w * m.cw + (1 - m.w) * m.cs) * dz^2 / (2 * m.k)  # eq. (13)
     dt <= dt_max || error("dt = $dt s is above the stability limit of $dt_max s")
 
@@ -106,7 +118,8 @@ function run_simulation(m::Tissue, l::Laser, ::Type{A}; t_end, dt, depth, dz, T_
         end
         n == nsteps && break
 
-        T_new .= stepped_temperature.(Ref(T), eachindex(T), Ref(m), delivered_fluence(l, t, dt), Ref(absorbed), g)
+        F = delivered_fluence(l, n, dt)::Float64  # keeps the step type-stable when an intensity function is not
+        T_new .= stepped_temperature.(Ref(T), eachindex(T), Ref(m), F, Ref(absorbed), g)
         T, T_new = T_new, T
         Omega .+= m.A .* exp.(-Ea_R ./ T) .* dt
         T_peak .= max.(T_peak, T)
@@ -118,14 +131,16 @@ function run_simulation(m::Tissue, l::Laser, ::Type{A}; t_end, dt, depth, dz, T_
 end
 
 """
-    ablation_threshold(tissue, laser; tol = 1.0, kwargs...)
+    ablation_threshold(tissue, laser; tol = 1.0, t_end, kwargs...)
 
-Lowest pulse fluence [J/m²] at which ablation starts before the end of the irradiation, found by
-bisection to within `tol` [J/m²]. The fluence in `laser` is ignored; `kwargs` go to `run_simulation`.
+Lowest fluence [J/m²] at which ablation starts before `t_end`, found by bisection to within `tol`
+[J/m²]. Only the temporal shape of `laser` counts, not its level. For a `Laser` the result is the
+fluence of one pulse, otherwise the fluence delivered up to `t_end`. `t_end` defaults to the end of
+the last pulse or of the intensity vector, and must be given for an intensity function. `kwargs` go
+to `run_simulation`.
 """
-function ablation_threshold(m::Tissue, l::Laser; tol = 1.0, kwargs...)
-    ablates(F) = run_simulation(m, Laser(F, l.duration, l.n_pulses, l.rep_rate);
-                                t_end = irradiation_end(l), kwargs...).t_ablation !== nothing
+function ablation_threshold(m::Tissue, l; tol = 1.0, dt, t_end = irradiation_end(l, dt), kwargs...)
+    ablates(F) = run_simulation(m, with_fluence(l, F, dt, t_end); t_end, dt, kwargs...).t_ablation !== nothing
     lo, hi = 0.0, 1e4
     while !ablates(hi)
         lo, hi = hi, 2hi
@@ -135,6 +150,13 @@ function ablation_threshold(m::Tissue, l::Laser; tol = 1.0, kwargs...)
         ablates(mid) ? (hi = mid) : (lo = mid)
     end
     return (lo + hi) / 2
+end
+
+# The laser scaled to the fluence F [J/m²]: of one pulse for a Laser, delivered up to t_end otherwise
+with_fluence(l::Laser, F, _, _) = Laser(F, l.duration, l.n_pulses, l.rep_rate)
+function with_fluence(I, F, dt, t_end)
+    s = F / sum(delivered_fluence(I, n, dt) for n in 0:round(Int, t_end / dt) - 1)
+    return I isa AbstractVector ? s .* I : t -> s * I(t)
 end
 
 # Depth [m] at which the damage integral drops to Ω = 0.5, interpolated in log Ω; 0 when the surface is not coagulated

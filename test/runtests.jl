@@ -82,6 +82,24 @@ end
         @test 0 < z_coag[1] < z_coag[2]  # paper Fig. 6
     end
 
+    @testset "Intensity as a function or a vector" begin
+        # A flat-top pulse given either way matches the Laser, through boiling
+        F, τ = 0.6e4, 300e-6
+        grid = (dt = 1e-6, depth = 100e-6, dz = 0.5e-6)
+        ref = run_simulation(skin, Laser(fluence = F, duration = τ); t_end = 1e-3, grid...)
+        for laser in (t -> t < τ ? F / τ : 0.0, fill(F / τ, 300))
+            res = run_simulation(skin, laser; t_end = 1e-3, grid...)
+            for f in (:T_peak, :T, :Omega)
+                @test getfield(res, f) ≈ getfield(ref, f) rtol = 1e-12
+            end
+        end
+
+        # Only the shape counts for the threshold; t_end defaults to the end of the vector
+        F_th = ablation_threshold(skin, Laser(fluence = 0, duration = τ); grid...)
+        @test ablation_threshold(skin, t -> t < τ ? 1.0 : 0.0; t_end = τ, grid...) ≈ F_th
+        @test ablation_threshold(skin, ones(300); grid...) ≈ F_th
+    end
+
     @testset "GPU matches the CPU" begin
         if CUDA.functional()
             # Through boiling up to the onset of ablation, with probes and snapshots
