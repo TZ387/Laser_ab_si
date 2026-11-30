@@ -1,0 +1,61 @@
+# Equation of state of a water-filled spherical cavity in an elastic medium (paper section 1.1).
+# Internal functions take the temperature in kelvin; the exported ones take °C.
+
+const T_K = 273.15  # 0 °C in kelvin
+
+boiling_point(m::Tissue) = m.T0 + T_K
+
+latent_heat(m::Tissue, T) = m.q0 - (m.cw - m.cv) * (T - boiling_point(m))  # eq. (6)
+
+# eq. (5), with the latent heat averaged over (T0, T)
+function saturation_pressure(m::Tissue, T)
+    T0 = boiling_point(m)
+    q_avg = m.q0 - (m.cw - m.cv) * (T - T0) / 2
+    return m.p0 * exp(q_avg / m.r * (1 / T0 - 1 / T))
+end
+
+# Relative cavity volume v = V/V0 and dv/dp, eq. (2) below and eq. (12) above the cross-over volume 4 V0
+function relative_volume(m::Tissue, p)
+    a1 = (1 + m.nu) / (2 * m.E1)
+    p_cross = m.p0 + (cbrt(4) - 1) / a1
+    if p < p_cross
+        b = 1 + a1 * (p - m.p0)
+        return b^3, 3 * a1 * b^2
+    end
+    a2 = (1 + m.nu) / (2 * m.E2)
+    b = 1 + a2 * (p - p_cross)
+    return 3 + b^3, 3 * a2 * b^2
+end
+
+# Specific heat per unit tissue mass, ΔQ / (ρ S Δz ΔT), from the denominator of eq. (8)
+function effective_heat_capacity(m::Tissue, T)
+    c_solid = (1 - m.w) * m.cs
+    T <= boiling_point(m) && return m.w * m.cw + c_solid
+    p = saturation_pressure(m, T)
+    v, dvdp = relative_volume(m, p)
+    q = latent_heat(m, T)
+    dpdT = p * q / (m.r * T^2)                                                # eq. (4)
+    D = m.r * T * m.rho_w / p - 1
+    x = (v - 1) / D                                                           # eq. (3)
+    dxdT = dvdp * dpdT / D - (v - 1) * m.r * m.rho_w / p * (1 - T / p * dpdT) / D^2  # eq. (9)
+    return m.w * (q * dxdT - (m.cw - m.cv - m.r) * x + m.cw - dpdT / m.rho_w) + c_solid
+end
+
+# Cavity pressure p [Pa], relative volume v = V/V0 and vapour mass fraction x at temperature T [°C]
+function cavity_state(m::Tissue, T)
+    TK = T + T_K
+    TK <= boiling_point(m) && return (p = m.p0, v = 1.0, x = 0.0)
+    p = saturation_pressure(m, TK)
+    v, _ = relative_volume(m, p)
+    return (p = p, v = v, x = (v - 1) / (m.r * TK * m.rho_w / p - 1))
+end
+
+# Temperature [°C] at which the cavity pressure reaches the tensile strength and ablation starts
+function ablation_temperature(m::Tissue)
+    lo, hi = boiling_point(m), boiling_point(m) + 1000
+    for _ in 1:100
+        mid = (lo + hi) / 2
+        saturation_pressure(m, mid) < m.sigma_c ? (lo = mid) : (hi = mid)
+    end
+    return (lo + hi) / 2 - T_K
+end

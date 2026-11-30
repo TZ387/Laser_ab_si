@@ -1,1 +1,211 @@
+# LaserAblation
+
 A laser simulation for high-absorption lasers that will include ablation and changes in absorption coefficient.
+
+The current version implements the thermo-mechanical model of
+
+> B. Majaron, P. Plestenjak, M. Lukač: *Thermo-mechanical laser ablation of soft biological tissue: modeling the micro-explosions*, Appl. Phys. B **69**, 71–80 (1999)
+
+for Er:YAG irradiation of human skin: 1D heat diffusion, the micro-explosion equation of state of tissue water, Arrhenius thermal damage, and the onset of ablation. The absorption coefficient is constant and tissue is not removed yet; the simulation stops at the onset of ablation, as in the paper.
+
+## Model
+
+This section describes exactly what the code computes, so neither the code nor the paper is needed to follow it. Part 1 is the ordinary model of laser heating: light absorption and heat diffusion. Part 2 adds what is specific to Majaron et al.: evaporation of the tissue water and the onset of ablation. Numbers in parentheses are the paper's equation numbers. The symbols match the fields of `Tissue` ([src/Tissue.jl](src/Tissue.jl)), which lists every value with its unit: $\mu$ = `mu`, $\rho$ = `rho`, $c_s$ = `cs`, $\nu$ = `nu`, $\sigma_c$ = `sigma_c`, $E_a$ = `Ea`, $\rho_w$ = `rho_w`, and so on.
+
+### 1. Light absorption and heat diffusion
+
+In this part the tissue is a homogeneous medium. Everything is one-dimensional in the depth $z$, with $z = 0$ at the surface. The laser spot is much wider than the heated layer (tens of µm), so heat flows only in depth, and the only property of the beam that matters is its fluence (energy per unit area).
+
+#### Light absorption
+
+The laser emits flat-top pulses of duration $\tau$ and fluence $F$. The intensity entering the tissue is therefore $I_0 = F/\tau$ during a pulse and 0 between pulses, whose spacing is set by `rep_rate`. Inside the tissue the light is attenuated according to Beer's law,
+
+$$I(z, t) = I_0(t)\, e^{-\mu z},$$
+
+where $\mu$ is the absorption coefficient. For skin at 2.94 µm it is 300 mm⁻¹, so most of the light is absorbed within $1/\mu \approx$ 3.3 µm of the surface. The light lost in a thin layer is absorbed there and turned into heat, so the heat source per unit volume is
+
+$$S(z, t) = -\frac{\partial I}{\partial z} = \mu I_0(t)\, e^{-\mu z} \qquad [\mathrm{W/m^3}].$$
+
+Surface reflection and scattering are not modelled; $F$ is the fluence that enters the tissue.
+
+#### Heat diffusion
+
+The temperature follows the heat diffusion equation with this source,
+
+$$\rho c\, \frac{\partial T}{\partial t} = k\, \frac{\partial^2 T}{\partial z^2} + S(z, t).$$
+
+Here $\rho$ is the density of the tissue and $k$ its thermal conductivity. Its specific heat $c = w c_w + (1 - w) c_s$ is the mass-weighted mix of water ($w$ is the water mass fraction) and the solid component. The surface is insulated ($\partial T/\partial z = 0$ at $z = 0$), the tissue extends infinitely deep, and the temperature starts uniform at `T_initial` (36 °C).
+
+#### Grid
+
+The tissue from the surface down to `depth` is divided into $N$ = `depth`/`dz` cells of thickness $\Delta z$. Cell $i$ spans $(i - 1)\Delta z \le z \le i\Delta z$ and has its centre at $z_i = (i - \tfrac{1}{2})\Delta z$. Each cell holds one temperature $T_i$, the average temperature of the cell. Time advances in steps of $\Delta t$.
+
+#### Heat added to a cell in one time step
+
+The code works with energy. In each time step it computes the heat $\Delta Q_i$ per unit volume [J/m³] that cell $i$ gains. There are two contributions.
+
+**Absorbed light.** The fluence delivered in the step is $F_{\rm step} = \int I_0\, dt$ over the step, i.e. $I_0$ times the time the step overlaps a pulse. During the step, the light energy per unit area entering the cell through its upper face is $F_{\rm step}\, e^{-\mu(i-1)\Delta z}$, and the energy leaving through its lower face is $F_{\rm step}\, e^{-\mu i \Delta z}$. The difference stays in the cell. Dividing it by the cell thickness gives the absorbed energy per unit volume:
+
+$$\Delta Q_i^{\rm abs} = F_{\rm step}\, a_i, \qquad a_i = \frac{e^{-\mu (i-1)\Delta z} - e^{-\mu i \Delta z}}{\Delta z}.$$
+
+This is the source $S$ integrated exactly over the cell and over the step. As a result, the cells together absorb exactly the delivered energy, however coarse the grid and also when $\Delta t$ does not divide the pulse duration. Evaluating $S$ at the cell centre instead would not do this, because $\mu\Delta z$ = 0.15 is not small at $\Delta z$ = 0.5 µm.
+
+**Conduction.** By Fourier's law, the heat flux from cell $i - 1$ to cell $i$ is $k\,(T_{i-1} - T_i)/\Delta z$ [W/m²]. Over one step, the heat flowing in from the cell above minus the heat flowing out to the cell below, per unit volume, is
+
+$$\Delta Q_i^{\rm cond} = \frac{k\, \Delta t}{\Delta z^2}\left(T_{i-1} - 2T_i + T_{i+1}\right).$$
+
+The total is $\Delta Q_i = \Delta Q_i^{\rm abs} + \Delta Q_i^{\rm cond}$. The heat one cell loses by conduction enters its neighbour, so conduction conserves energy exactly.
+
+#### Temperature update and time loop
+
+The temperature rise of a cell is its heat input divided by its heat capacity, $\Delta T_i = \Delta Q_i / (\rho c)$. The scheme is explicit: all $\Delta Q_i$ are computed from the temperatures at the start of the step, and then all cells are updated together. The loop starts with $T_i$ = `T_initial` and repeats the following at each time $t = n\Delta t$ until `t_end`:
+
+1. **Record.** The probe temperatures are saved every `record_every` steps and at the last step. They are interpolated linearly between cell centres; probes above the first centre, e.g. at $z = 0$, take the surface cell's value. The whole profile is saved when $t$ reaches a snapshot time.
+2. **Heat input.** Compute $F_{\rm step}$ and $\Delta Q_i$ for every cell.
+3. **Temperature update.** $T_i \leftarrow T_i + \Delta Q_i / (\rho c)$.
+4. **Damage and peak temperature.** With the new temperatures, advance the damage integral (see Thermal damage below) and the peak temperature of each cell.
+
+#### Boundary conditions
+
+The conduction term of the first and the last cell needs the temperature of a neighbour outside the grid. These ghost values are:
+
+- At the surface, $T_0 = T_1$, so no heat crosses the surface (insulated, as in the paper).
+- At the bottom, $T_{N+1} = 2T_N - T_{N-1}$: the temperature gradient is extrapolated into the depth. The heat leaving through the bottom then equals the heat entering the last cell from above, so the last cell only passes heat on and stays near the initial temperature. This approximates infinitely deep tissue only until the heat reaches the bottom, after which the bottom acts like a heat sink at the initial temperature. The domain should therefore be deeper than the diffusion length $\sqrt{4Dt}$, with $D = k/(\rho c) \approx 1.1 \times 10^{-7}$ m²/s.
+
+#### Stability
+
+The explicit scheme is stable only for $\Delta t \le \rho c\, \Delta z^2 / (2k)$ (13), roughly the time heat needs to diffuse across one cell. That is 1.1 µs for $\Delta z$ = 0.5 µm and 4.5 µs for 1 µm. `run_simulation` stops with an error if `dt` is larger.
+
+#### Thermal damage
+
+Protein denaturation is described by the Arrhenius damage integral (10),
+
+$$\Omega(z, t) = A \int_0^t e^{-E_a / (R\, T(z, t'))}\, dt',$$
+
+where $R$ is the molar gas constant. Tissue counts as coagulated where $\Omega \ge 0.5$. Each cell holds its own $\Omega_i$, starting at 0. In step 4 the code adds $A\, e^{-E_a/(R T_i)}\,\Delta t$, using the new temperature. The damage depends only on the temperature history, so Part 2 does not change how it is computed.
+
+### 2. Evaporation and the onset of ablation (Majaron et al.)
+
+Part 1 treats the tissue water as if it never boiled. Majaron et al. add a microscopic model of the tissue water above 100 °C. In the code it changes two things: the heat capacity in the temperature update, and a stop at the onset of ablation.
+
+#### Physical picture
+
+The tissue is now a mixture of water (mass fraction $w$) and a solid component that absorbs no light. The water is trapped in microscopic spherical cavities in the elastic solid, and it absorbs the laser light as in Part 1. Below the boiling point the water just heats up. Above it, part of the water evaporates. The vapour cannot escape, so the cavity pressure rises and inflates the cavity against the elastic tissue. When the pressure reaches the ultimate tensile strength $\sigma_c$, the cavity wall tears: this micro-explosion is the onset of ablation.
+
+#### Cavity state at a given temperature
+
+Water and vapour are assumed to be in equilibrium, so the temperature $T$ of a cell alone determines the state of its cavities: the pressure $p$, the relative volume $v = V/V_0$ and the vapour mass fraction $x$. The code stores only $T$ for each cell and computes the rest from it when needed (`cavity_state`). The model is reversible: when a cell cools, vapour condenses and gives its latent heat back.
+
+**Below** $T_0$ = 100 °C: $p = p_0$ = 1 bar, $v = 1$ and $x = 0$.
+
+**Above** $T_0$:
+
+1. The pressure follows from the integrated Clausius–Clapeyron equation, with the vapour treated as an ideal gas (5):
+
+   $$p(T) = p_0 \exp\left[\frac{\bar q}{r}\left(\frac{1}{T_0} - \frac{1}{T}\right)\right], \qquad \bar q = q_0 - \tfrac{1}{2}(c_w - c_v)(T - T_0).$$
+
+   Here $r$ is the specific gas constant of water vapour, and $\bar q$ is the average over $(T_0, T)$ of the latent heat $q(T) = q_0 - (c_w - c_v)(T - T_0)$ (6).
+
+2. The relative volume follows from the elastic response of the tissue around a spherical cavity. Skin is soft at small strain (Young's modulus $E_1$) and stiff beyond 100 % linear strain ($E_2$). That strain is reached at $v = 4$, i.e. at the cross-over pressure $p' = p_0 + (\sqrt[3]{4} - 1)/a_1$, which is 4.9 bar for skin:
+
+   $$v = \begin{cases} \left[1 + a_1 (p - p_0)\right]^3, & p < p' \quad (2)\\ 3 + \left[1 + a_2 (p - p')\right]^3, & p \ge p' \quad (12)\end{cases} \qquad a_{1,2} = \frac{1 + \nu}{2E_{1,2}}.$$
+
+3. The vapour fraction follows from the volume balance: the cavity volume equals the volume of the liquid plus the volume of the vapour (3):
+
+   $$x = \frac{v - 1}{r T \rho_w / p - 1}.$$
+
+#### Effective heat capacity
+
+Above 100 °C, the heat added to a cell no longer only heats the water and the solid. Part of it evaporates water, heats the vapour and does work against the cavity pressure (7). Because the cavity state is a function of $T$, all of this can still be written as $\Delta Q = \rho\, c_{\rm eff}(T)\, \Delta T$, with the effective specific heat (8)
+
+$$c_{\rm eff} = w\left[q\frac{dx}{dT} - (c_w - c_v - r)\,x + c_w - \frac{1}{\rho_w}\frac{dp}{dT}\right] + (1 - w)\,c_s .$$
+
+Below $T_0$ this reduces to the $c$ of Part 1. The derivatives are analytic. The pressure derivative comes from the Clausius–Clapeyron equation, $dp/dT = p\,q(T)/(rT^2)$ (4). Differentiating $x$ from step 3 above gives (9)
+
+$$\frac{dx}{dT} = \frac{1}{D}\frac{dv}{dp}\frac{dp}{dT} - \frac{(v - 1)\, r\rho_w}{p D^2}\left(1 - \frac{T}{p}\frac{dp}{dT}\right), \qquad D = \frac{rT\rho_w}{p} - 1,$$
+
+where $dv/dp$ comes from the volume relation of the current elastic regime. For skin, $c_{\rm eff}$ above $T_0$ is up to 22 % larger than $c$, mostly because of the latent heat term. The maximum is just below the cross-over pressure $p'$ (154 °C). Beyond $p'$ the stiff tissue limits further evaporation and $c_{\rm eff}$ drops.
+
+In the time loop, the temperature update (step 3 of Part 1) becomes $T_i \leftarrow T_i + \Delta Q_i / (\rho\, c_{\rm eff}(T_i))$. $c_{\rm eff}$ is evaluated at the temperature at the start of the step. This is the paper's way of linearising the now nonlinear energy balance, and its error is of order $\Delta t$. For skin, $c_{\rm eff} \ge c$ at all temperatures, so the stability limit of Part 1 still holds.
+
+#### Onset of ablation
+
+Ablation starts when $p$ reaches $\sigma_c$. Because $p$ increases monotonically with $T$, this happens when $T$ reaches the ablation temperature $T_{ab}$, the solution of $p(T_{ab}) = \sigma_c$. The code finds $T_{ab}$ once, by bisection (`ablation_temperature`; 265 °C for skin). After recording, every step checks whether any cell has $T_i \ge T_{ab}$. If one does, the run stops and returns the current time as `t_ablation`. Removing the ablated tissue is not modelled yet.
+
+#### Complete time step
+
+With both parts together, the loop does the following at each time $t = n\Delta t$:
+
+1. **Record** the probes and snapshots, as in Part 1, and also at the onset of ablation.
+2. **Stop** if any $T_i \ge T_{ab}$ (returning `t_ablation` = $t$), or if $t$ = `t_end`.
+3. **Heat input**: $\Delta Q_i = F_{\rm step}\, a_i + (k\,\Delta t/\Delta z^2)(T_{i-1} - 2T_i + T_{i+1})$ for every cell, with the ghost values at the boundaries.
+4. **Temperature update**: $T_i \leftarrow T_i + \Delta Q_i / (\rho\, c_{\rm eff}(T_i))$.
+5. **Damage and peak temperature**: $\Omega_i \leftarrow \Omega_i + A\, e^{-E_a/(R T_i)}\,\Delta t$, and update the peak temperature of each cell.
+
+### Quantities derived from runs
+
+- **Coagulation depth** (`coagulation_depth`): the depth at which $\Omega$ drops through 0.5, interpolated linearly in $\log\Omega$ between cell centres. It is 0 if the surface cell has $\Omega < 0.5$.
+- **Ablation threshold** (`ablation_threshold`): the lowest pulse fluence at which ablation starts. Each trial runs only until the end of the last pulse, because without a heat source the maximum temperature can only fall. Starting from 1 J/cm², the fluence is doubled until ablation occurs and then bisected down to `tol` (default 1 J/m², i.e. 10⁻⁴ J/cm²).
+
+### Notes on the implementation
+
+- Two corrections to the printed equations: in (9) the vapour density $\rho_v$ must be the water density $\rho_w$, as differentiating (3) shows, and (9) is written for the low-strain regime only. The code uses the general $dv/dp$, which covers both regimes.
+- As in the paper, $dp/dT$ comes from (4), which is not exactly the derivative of (5). $c_{\rm eff}$ is therefore slightly inconsistent with $p(T)$: by 0.2 % at 200 °C and 1.2 % at 265 °C.
+- Temperatures are in kelvin inside the code and in °C at its interface.
+
+## Code
+
+| File | Contents |
+|---|---|
+| [src/Tissue.jl](src/Tissue.jl) | `Tissue`: optical, thermal and mechanical properties (defaults from the paper's Table 1) |
+| [src/Cavity.jl](src/Cavity.jl) | Equation of state of the cavity, `cavity_state`, `ablation_temperature` |
+| [src/Solver.jl](src/Solver.jl) | `Laser` pulse train, `run_simulation`, `ablation_threshold`, `coagulation_depth` |
+| [src/Plotting.jl](src/Plotting.jl) | `plot_results` (GLMakie) |
+| [Examples/](Examples) | Runnable scripts for single pulses, ablation thresholds and pulse trains |
+| [test/runtests.jl](test/runtests.jl) | Tests |
+
+Units are SI, temperatures are in °C.
+
+```julia
+using LaserAblation
+
+tissue = Tissue()                                      # human skin; e.g. Tissue(mu = 250e3) to change a value
+laser = Laser(fluence = 0.6e4, duration = 300e-6)      # 0.6 J/cm², 300 µs; n_pulses and rep_rate for pulse trains
+res = run_simulation(tissue, laser; t_end = 5.3e-3, dt = 1e-6, depth = 200e-6, dz = 0.5e-6,
+                     probes = [0, 10e-6, 20e-6], snapshots = [300e-6, 1e-3])
+
+coagulation_depth(res)                                 # [m]
+ablation_threshold(tissue, laser; dt = 1e-6, depth = 200e-6, dz = 0.5e-6)  # [J/m²]
+plot_results(res)
+```
+
+`run_simulation` returns the probe temperatures over time, the temperature profiles at the snapshot times, the peak temperature and final damage `Ω` in each cell, and the time at which ablation starts (`nothing` if it does not).
+
+## Running
+
+```bash
+julia --project=. -e 'using Pkg; Pkg.instantiate()'           # install dependencies
+julia --project=. -e 'using Pkg; Pkg.test()'                  # run the tests
+julia --project=. Examples/Example1_single_pulse.jl           # run an example
+```
+
+The examples open GLMakie windows; run them from the REPL (`include("Examples/Example1_single_pulse.jl")`) to keep the windows open.
+
+## Comparison with the paper
+
+The tests check the code against exact references: the analytic heat-diffusion solution below the boiling point, energy conservation of a pulse train, and the energy needed to reach the onset of ablation without conduction. The paper's own results are not fully consistent, so they are not used as references. With the default parameters:
+
+| Quantity | This code | Paper |
+|---|---|---|
+| Ablation temperature `T_ab` | 265 °C | 252 °C |
+| Energy density at the onset of ablation without conduction (Fig. 3) | 0.93 J/mm³ | 0.89 J/mm³ |
+| Ablation threshold, 50 µs / 300 µs / 1200 µs (Fig. 7) | 0.48 / 0.73 / 1.18 J/cm² | 0.48 / 0.82 / 1.42 J/cm² |
+| Coagulation depth at 300 µs, 0.25 / 0.6 J/cm² (Fig. 6) | 8.9 / 23.9 µm | 8.5 / 18.5 µm |
+| Peak surface temperature, 300 µs, 0.6 J/cm² (Fig. 4) | 226 °C | 212 °C |
+| Same, ordinary heat diffusion without boiling (Fig. 4, dashed) | 233 °C | ≈ 248 °C |
+| Coagulation depth, 10 pulses at 10 Hz, 0.6 J/cm² (Fig. 12) | 219 µm | ≈ 165 µm |
+
+- The paper does not give `cw`, `cv` and `q(T0)`. With the isochoric vapour heat capacity the paper specifies (`cv = 1410 J/(kg·K)`), (5) gives 265 °C at `σc = 3.7 MPa`, not 252 °C. With `cv = 2080 J/(kg·K)` it gives 258 °C and a 300 µs threshold of 0.71 J/cm².
+- The dashed curve in Fig. 4 is about 8 % above the exact solution. A node-based grid with the surface node at `z = 0` over-deposits the laser energy by `μΔz / (1 − exp(−μΔz)) = 1.077` at `Δz = 0.5 µm`, which matches this excess.
+- The agreement is good for short pulses and low fluences, where the tissue spends little time above 100 °C. With more boiling and conduction the paper predicts less heat at depth than energy conservation allows.
+- The paper's 50 µm domain shifts the single-pulse coagulation depth by about 2 % through the bottom boundary; the examples use 200 µm.

@@ -1,0 +1,83 @@
+using LaserAblation
+using LaserAblation: effective_heat_capacity, T_K
+using SpecialFunctions
+using Test
+
+const skin = Tissue()
+const c_liquid = skin.w * skin.cw + (1 - skin.w) * skin.cs  # specific heat below the boiling point
+
+# Temperature rise for a continuous source μ I0 exp(-μz) switched on at t = 0 in a homogeneous
+# semi-infinite medium with an insulated surface (Carslaw & Jaeger)
+function analytic_rise(z, t; I0, mu, k, D)
+    t <= 0 && return 0.0
+    s = sqrt(D * t)
+    x = z / (2s)
+    ierfc = exp(-x^2) / sqrt(pi) - x * erfc(x)
+    return I0 / k * (2s * ierfc - exp(-mu * z) / mu + exp(-x^2) * (erfcx(mu * s - x) + erfcx(mu * s + x)) / (2mu))
+end
+
+@testset "LaserAblation" begin
+    @testset "Equation of state" begin
+        @test cavity_state(skin, skin.T0) == (p = skin.p0, v = 1.0, x = 0.0)
+        @test cavity_state(skin, ablation_temperature(skin)).p ≈ skin.sigma_c
+
+        # The volume is continuous at the cross-over volume 4 V0
+        p_cross = skin.p0 + (cbrt(4) - 1) * 2skin.E1 / (1 + skin.nu)
+        @test LaserAblation.relative_volume(skin, p_cross * (1 - 1e-12))[1] ≈ 4
+        @test LaserAblation.relative_volume(skin, p_cross)[1] ≈ 4
+
+        # With cw = cv the latent heat is constant, eq. (4) is the exact derivative of eq. (5), and the
+        # effective heat capacity must follow from finite differences of the cavity state
+        m = Tissue(cv = skin.cw)
+        for T in (110.0, 140.0, 170.0, 250.0)  # both elastic regimes
+            h = 1e-4
+            s₋, s, s₊ = cavity_state(m, T - h), cavity_state(m, T), cavity_state(m, T + h)
+            dxdT, dpdT = (s₊.x - s₋.x) / 2h, (s₊.p - s₋.p) / 2h
+            c_fd = m.w * (m.q0 * dxdT + m.r * s.x + m.cw - dpdT / m.rho_w) + (1 - m.w) * m.cs
+            @test effective_heat_capacity(m, T + T_K) ≈ c_fd rtol = 1e-6
+        end
+    end
+
+    @testset "Heat diffusion below the boiling point" begin
+        F, τ = 500.0, 300e-6  # 0.05 J/cm² keeps the tissue below 100 °C
+        D = skin.k / (skin.rho * c_liquid)
+        times = [150e-6, 300e-6, 1e-3]
+        res = run_simulation(skin, Laser(fluence = F, duration = τ);
+                             t_end = 1e-3, dt = 0.2e-6, depth = 100e-6, dz = 0.25e-6, snapshots = times)
+        @test maximum(res.T_peak) < skin.T0
+        for (j, t) in enumerate(times)
+            exact = [36 + analytic_rise(z, t; I0 = F / τ, mu = skin.mu, k = skin.k, D) -
+                     analytic_rise(z, t - τ; I0 = F / τ, mu = skin.mu, k = skin.k, D) for z in res.z]
+            @test maximum(abs.(res.T_snapshot[:, j] .- exact)) < 2e-3 * (maximum(exact) - 36)
+        end
+    end
+
+    @testset "Energy conservation of a pulse train" begin
+        F, depth = 500.0, 200e-6
+        laser = Laser(fluence = F, duration = 300e-6, n_pulses = 3, rep_rate = 1e3)
+        res = run_simulation(skin, laser; t_end = 2.5e-3, dt = 0.7e-6, depth, dz = 0.5e-6)  # dt does not divide the pulse
+        stored = sum(skin.rho * c_liquid .* (res.T .- 36)) * 0.5e-6
+        @test stored ≈ 3F * (1 - exp(-skin.mu * depth)) rtol = 1e-8
+    end
+
+    @testset "Local equation of state without conduction (paper Fig. 3)" begin
+        # The energy density absorbed at the surface up to the onset of ablation equals ∫ ρ c_eff dT
+        m, I0, dz = Tissue(k = 0.0), 1e7, 0.5e-6
+        res = run_simulation(m, Laser(fluence = I0 * 1e-3, duration = 1e-3); t_end = 1e-3, dt = 0.05e-6, depth = 5e-6, dz)
+        absorbed = I0 * (1 - exp(-m.mu * dz)) / dz * res.t_ablation
+        Ts = range(36 + T_K, ablation_temperature(m) + T_K, length = 1_000_001)
+        @test absorbed ≈ sum(m.rho * effective_heat_capacity(m, T) for T in Ts) * step(Ts) rtol = 1e-3
+    end
+
+    @testset "Ablation threshold and coagulation depth" begin
+        grid = (dt = 1e-6, depth = 100e-6, dz = 0.5e-6)
+        F_th = [ablation_threshold(skin, Laser(fluence = 0, duration = τ); grid...) for τ in (100e-6, 300e-6, 900e-6)]
+        @test issorted(F_th)  # paper Fig. 7
+        laser(F) = Laser(fluence = F, duration = 300e-6)
+        @test run_simulation(skin, laser(1.01F_th[2]); t_end = 300e-6, grid...).t_ablation !== nothing
+        @test run_simulation(skin, laser(0.99F_th[2]); t_end = 300e-6, grid...).t_ablation === nothing
+
+        z_coag = [coagulation_depth(run_simulation(skin, laser(F); t_end = 5.3e-3, grid...)) for F in (0.3e4, 0.6e4)]
+        @test 0 < z_coag[1] < z_coag[2]  # paper Fig. 6
+    end
+end
