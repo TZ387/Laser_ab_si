@@ -1,0 +1,65 @@
+# AGENTS.md
+
+Instructions for AI coding agents working in this repository.
+
+## Project
+
+`LaserAblation` is a Julia package (Julia ≥ 1.12) for simulating heating and ablation of soft tissue by strongly absorbed mid-infrared laser light, in one dimension (depth). It implements the thermo-mechanical model of Majaron et al., Appl. Phys. B 69, 71 (1999): heat diffusion with Beer's-law absorption, the micro-explosion equation of state of tissue water, Arrhenius thermal damage and the onset of ablation. Removal of ablated tissue and a temperature-dependent absorption coefficient are planned. The model, usage and the comparison with the paper are in [README.md](README.md).
+
+## Layout
+
+- `src/LaserAblation.jl` — top-level module. Includes the source files and exports the public API; a new public function must be exported here.
+- `src/Tissue.jl` — `Tissue`: tissue and water properties, with defaults from the paper's Table 1.
+- `src/Cavity.jl` — equation of state of the water-filled cavity: saturation pressure, relative volume, effective heat capacity, `cavity_state`, `ablation_temperature`.
+- `src/Solver.jl` — `Laser`, `SimulationResult`, the explicit time stepping (`step!`, `run_simulation`), `ablation_threshold`, `coagulation_depth`.
+- `src/Plotting.jl` — `plot_results` (GLMakie).
+- `Examples/` — runnable scripts for end users (see below).
+- `test/` — test suite, entry point `runtests.jl`. `test/Project.toml` is part of a Pkg workspace and shares the root `Manifest.toml`.
+
+## Less is more
+
+The codebase is meant to stay lean. Prefer the solution with the least code, as long as it stays readable.
+
+- **New features.** Add only the code the feature needs. No boilerplate, and no options or abstractions for cases that do not exist yet.
+- **Existing code.** If you see something that can be written more efficiently and with less code, take the opportunity. Make it its own commit, separate from the task you were given. The repetition between example scripts is the exception (see below).
+- **Comments.** Keep them few and short. Comment only what the code does not make obvious; no long explanatory blocks, and no comments that restate the code.
+
+## Examples are deliberately simple
+
+The scripts in `Examples/` are meant for end users to open and change settings in: tissue properties, laser parameters, grid, time step, probes and snapshots. They are kept simple on purpose.
+
+- Keep each example a flat, self-contained script with its values inline and commented.
+- Do not refactor them: no shared helper file to remove the repetition between examples, no config files or command-line arguments, no extra abstraction or validation.
+- When a change in `src/` alters the public API, update every affected example in the same commit, and change only what the API change requires.
+
+## Git
+
+- Commit locally only. Never push or otherwise write to the remote (no `git push`, no pull requests). The maintainer pushes to GitHub.
+- One commit is one specific thing. Do not combine unrelated fixes or changes; split them into separate commits. A single change that touches many files, such as a rename across `src/` and all examples, is still one commit.
+- Keep commit messages short. A simple commit gets one short subject line and no body. Add a body only when the change needs explaining, such as a solver or model change.
+- Follow the existing history: imperative mood, capitalised, no prefix tags, no trailing full stop. For example, `Provide initial description` or `Add License`.
+
+## Running
+
+```bash
+julia --project=. -e 'using Pkg; Pkg.instantiate()'       # install dependencies
+julia --project=. -e 'using LaserAblation'                # check that the package loads
+julia --project=. -e 'using Pkg; Pkg.test()'              # run the tests
+julia --project=. Examples/Example1_single_pulse.jl       # run an example
+```
+
+- Match the testing to the change. Run the full test suite after changes that can affect results, such as to the solver, the equation of state or the tissue defaults; it takes about 20 seconds. A small mechanical change, such as a rename, a moved constant, a comment or the docs, needs at most a check that the package loads, and no extra verification scripts. There is no CI, and none should be added; the tests are run locally.
+- The tests compare the code with exact references (the analytic heat-diffusion solution, energy conservation, the equation of state), not with the paper's figures, which are partly wrong. Keep it that way when adding tests.
+- The tests do not run the examples. After a change to the public API or to an example, run the affected examples.
+- The first load precompiles GLMakie and can take several minutes.
+- The examples open GLMakie windows, so they need a display; each runs in a few seconds. To run one without windows, call `GLMakie.activate!(visible = false)` before `include`-ing it.
+
+## Things to know before changing the code
+
+- **README.** The Model section of the README describes exactly what the code computes, step by step, and cites the paper's equation numbers, as do the comments in `src/`. Keep it in sync with any change to the model or the numerics, and update the comparison table when results change.
+- **Units.** SI throughout; fluences are in J/m², not J/cm². Temperatures are in °C at the interface (`Tissue.T0`, `T_initial`, the results, `cavity_state`, `ablation_temperature`) and in kelvin in the internal functions of `src/Cavity.jl` and in the time loop; `T_K` converts.
+- **Grid.** Cell-centred finite volumes: cell `i` spans `[(i - 1)dz, i dz]` and has its centre at `(i - 1/2)dz`. Beer's law is integrated exactly over each cell and conduction is written as fluxes between cells, so energy is conserved exactly; the energy-conservation test relies on this.
+- **State.** Only `T` and `Omega` are stored per cell. The cavity pressure, volume and vapour fraction are functions of `T` alone and are computed when needed. The onset-of-ablation check compares `T` with `ablation_temperature`, which relies on the pressure increasing monotonically with `T`.
+- **Stability.** `run_simulation` checks `dt` against the stability limit for the heat capacity below 100 °C. That is sufficient only while the effective heat capacity above 100 °C is not smaller, which holds for the skin defaults.
+- **Time loop.** `T` is updated in place with `copyto!` rather than by swapping arrays: the probe generator captures `T`, and reassigning a captured variable would box it and make the loop type-unstable.
+- **Dependencies.** `Manifest.toml` belongs in the repository and also covers `test/Project.toml`, and every dependency in `Project.toml` has a `[compat]` entry. Change them only when the task is a dependency change.
