@@ -4,29 +4,62 @@ using GLMakie
 # plane. For display, the coordinates c and the data A along dimension dims are mirrored there to show the whole beam.
 mirrored(c) = length(c) > 1 && abs(2c[1] - (c[2] - c[1])) < 1e-6 * (c[2] - c[1])
 unfold(c) = mirrored(c) ? [-reverse(c); c] : c
-unfold(A, c, dims) = mirrored(c) ? cat(reverse(A; dims), A; dims) : A
-
-log_damage(Ω) = log.(max.(Ω, 1e-4))  # the contour of Ω = 0.5 is interpolated in log Ω, as in coagulation_depth
+unfold(A, c, dims::Integer) = mirrored(c) ? cat(reverse(A; dims), A; dims) : A
+unfold(A, x::AbstractVector, y::AbstractVector) = unfold(unfold(A, x, 1), y, 2)
 
 # Boiling point and ablation temperature, drawn only where they fall within the range of the data
 reference_lines!(ax, m) = hlines!(ax, [m.T0, ablation_temperature(m)], color = :gray, linestyle = :dot, yautolimits = false)
 
-function probe_markers!(ax, probes, i1, i2)
+# Numbered probe markers, at the coordinates dims of the probes, e.g. (1, 2) for a map over the surface
+function probe_markers!(ax, probes, dims)
     isempty(probes) && return
-    scatter!(ax, [p[i1] * 1e6 for p in probes], [p[i2] * 1e6 for p in probes], color = :red)
-    text!(ax, [p[i1] * 1e6 for p in probes], [p[i2] * 1e6 for p in probes], text = string.(eachindex(probes)), color = :red)
+    points = [Point{length(dims), Float32}(p[collect(dims)] .* 1e6) for p in probes]
+    scatter!(ax, points, color = :red, overdraw = true)
+    text!(ax, points, text = string.(eachindex(probes)), color = :red, overdraw = true)
+end
+
+# Three orthogonal slices through the field `values`, an array or an observable, on the cell centres x, y, z [µm], in a
+# 3D axis at pos[1, 1] with a colour bar at pos[1, 2], and sliders at controls to move them. The depth is stretched
+# relative to x and y. Returns the axis and the indices of the slices, as observables.
+function slices!(pos, controls, x, y, z, values; colorrange, label)
+    ax = Axis3(pos[1, 1], xlabel = "x (µm)", ylabel = "y (µm)", zlabel = "Depth (µm)", zreversed = true,
+               protrusions = (70, 30, 30, 30))  # room for the depth label
+    plt = volumeslices!(ax, x, y, z, values; colorrange)
+    Colorbar(pos[1, 2]; limits = colorrange, label)
+    format(c) = i -> "$(round(c[i], digits = 1)) µm"
+    sliders = SliderGrid(controls,
+                         (label = "x", range = eachindex(x), format = format(x), startvalue = nearest(x, 0)),
+                         (label = "y", range = eachindex(y), format = format(y), startvalue = nearest(y, 0)),
+                         (label = "Depth", range = eachindex(z), format = format(z), startvalue = length(z))).sliders
+    for (slider, index) in zip(sliders, (:yz_index, :xz_index, :xy_index))
+        on(i -> plt[index] = i, slider.value; update = true)
+    end
+    return ax, [slider.value for slider in sliders]
+end
+
+# Outlines of the boiled (dashed, T ≥ T0) and coagulated (solid) zones on the vertical slices at the indices ix and iy,
+# from the observables T, the temperature [°C] on the cells x, y, z [µm], and D, the coagulation depth [µm] of each column
+function zone_lines!(ax, x, y, z, T, D, ix, iy, T0)
+    depth(d) = d > 0 ? d : NaN  # breaks the line where the zone does not reach the column
+    boiled(i, j) = depth(front_depth(view(T[], i, j, :), z, T0))
+    coagulated(i, j) = depth(D[][i, j])
+    for (zone, linestyle) in ((boiled, :dash), (coagulated, :solid))
+        lines!(ax, lift((i, _, _) -> Point3f.(x[i], y, zone.(i, eachindex(y))), ix, T, D); color = :white, linestyle)
+        lines!(ax, lift((j, _, _) -> Point3f.(x, y[j], zone.(eachindex(x), j)), iy, T, D); color = :white, linestyle)
+    end
 end
 
 """
     plot_results(res)
 
 Temperature at the probes over time, and the temperature and thermal damage profiles on the beam axis. With a lateral
-extent of the domain also the peak temperature in the x-z plane through the beam axis, the delivered fluence and the
-coagulation depth along x and over the surface, and the coagulated volume. Domains that start at a symmetry plane
-are mirrored there, to show the whole beam.
+extent of the domain also the peak temperature in three slices that sliders move, with the boiled and coagulated
+zones, maps of the delivered fluence and the coagulation depth, and the coagulated volume. Domains that start at a
+symmetry plane are mirrored there, to show the whole beam.
 """
 function plot_results(res::SimulationResult)
-    fig = Figure(size = (1500, length(res.x) > 1 ? 1000 : 480))
+    lateral = length(res.x) > 1 && length(res.y) > 1
+    fig = Figure(size = (1500, lateral ? 1050 : 480))
     z = res.z .* 1e6
     i, j = nearest(res.x, 0), nearest(res.y, 0)
 
@@ -51,46 +84,27 @@ function plot_results(res::SimulationResult)
     hlines!(ax, 0.5, color = :gray, linestyle = :dash)
     vlines!(ax, coagulation_depth(res) * 1e6, color = :red, linestyle = :dash)
 
-    length(res.x) > 1 || return fig
-    x = unfold(res.x) .* 1e6
-    depth = [coagulation_depth(res.Omega[a, b, :], res.z) for a in eachindex(res.x), b in eachindex(res.y)] .* 1e6
-    y_label = "y = $(round(res.y[j] * 1e6, digits = 1)) µm"
+    lateral || return fig
+    x, y = unfold(res.x) .* 1e6, unfold(res.y) .* 1e6
+    T_peak = unfold(res.T_peak, res.x, res.y)
+    depth = unfold([coagulation_depth(res.Omega[a, b, :], res.z) for a in eachindex(res.x), b in eachindex(res.y)],
+                   res.x, res.y) .* 1e6
+    g = fig[2:3, 1:2]
+    ax, (ix, iy, _) = slices!(g, g[2, 1:2], x, y, z, T_peak; colorrange = extrema(T_peak), label = "Peak temperature (°C)")
+    ax.title = "Peak temperature; boiled within the dashed lines, coagulated within the solid lines"
+    zone_lines!(ax, x, y, z, Observable(T_peak), Observable(depth), ix, iy, res.tissue.T0)
+    probe_markers!(ax, res.probes, (1, 2, 3))
 
-    g = fig[2:3, 1:2]  # one layout, so that the x axes of the cross-section and the profiles below it line up
-    ax_xz = Axis(g[1, 1], xlabel = "x (µm)", ylabel = "Depth (µm)", yreversed = true,
-                 title = "Peak temperature at $y_label; boiled within the dashed line, coagulated within the solid line")
-    T_xz = unfold(res.T_peak[:, j, :], res.x, 1)
-    hm = heatmap!(ax_xz, x, z, T_xz)
-    contour!(ax_xz, x, z, T_xz, levels = [res.tissue.T0], color = :white, linestyle = :dash)
-    contour!(ax_xz, x, z, log_damage(unfold(res.Omega[:, j, :], res.x, 1)), levels = [log(0.5)], color = :white)
-    probe_markers!(ax_xz, res.probes, 1, 3)
-    Colorbar(g[1, 2], hm, label = "Temperature (°C)")
-
-    # without margins in x, as the axes are linked to the cross-section
-    ax = Axis(g[2, 1], xlabel = "x (µm)", ylabel = "Fluence (J/cm²)", title = "Along x at $y_label", xautolimitmargin = (0, 0))
-    ax_depth = Axis(g[2, 1], ylabel = "Coagulation depth (µm)", yaxisposition = :right, xautolimitmargin = (0, 0))
-    hidespines!(ax_depth)
-    hidexdecorations!(ax_depth)
-    linkxaxes!(ax_xz, ax, ax_depth)
-    fluence_line = lines!(ax, x, unfold(res.fluence[:, j], res.x, 1) ./ 1e4)
-    depth_line = lines!(ax_depth, x, unfold(depth[:, j], res.x, 1), color = Makie.wong_colors()[2])
-    ylims!(ax, low = 0)
-    ylims!(ax_depth, low = 0)  # also aligns the zeros of the two axes
-    axislegend(ax, [fluence_line, depth_line], ["delivered fluence", "coagulation depth"])
-
-    length(res.y) > 1 || return fig
-    y = unfold(res.y) .* 1e6
-    surface(A) = unfold(unfold(A, res.x, 1), res.y, 2)
     ax = Axis(fig[2, 3][1, 1], xlabel = "x (µm)", ylabel = "y (µm)", aspect = DataAspect(), title = "Delivered fluence")
-    hm = heatmap!(ax, x, y, surface(res.fluence) ./ 1e4)
-    probe_markers!(ax, res.probes, 1, 2)
+    hm = heatmap!(ax, x, y, unfold(res.fluence, res.x, res.y) ./ 1e4)
+    probe_markers!(ax, res.probes, (1, 2))
     Colorbar(fig[2, 3][1, 2], hm, label = "Fluence (J/cm²)")
 
     cell = prod(c[2] - c[1] for c in (res.x, res.y, res.z)) * (1 + mirrored(res.x)) * (1 + mirrored(res.y))
     volume = count(>=(0.5), res.Omega) * cell
     ax = Axis(fig[3, 3][1, 1], xlabel = "x (µm)", ylabel = "y (µm)", aspect = DataAspect(),
               title = "Coagulation depth; coagulated volume $(round(volume * 1e9, sigdigits = 3)) mm³")
-    hm = heatmap!(ax, x, y, surface(depth), colorrange = (0, max(maximum(depth), 1)))
+    hm = heatmap!(ax, x, y, depth, colorrange = (0, max(maximum(depth), 1)))
     Colorbar(fig[3, 3][1, 2], hm, label = "Coagulation depth (µm)")
     return fig
 end
@@ -99,29 +113,22 @@ end
 # Returns the figure and a function show!(frame, t, T_probe) that draws a frame and the probe temperatures T_probe,
 # recorded at the times t, up to the time of the frame.
 function timelapse_figure(m::Tissue, x, y, z, probes, t_end, colorrange)
-    fig = Figure(size = (1500, 850))
+    lateral = length(x) > 1 && length(y) > 1
+    fig = Figure(size = (1200, lateral ? 1050 : 750))
     title = Observable("")
     xs, ys, zs = unfold(x) .* 1e6, unfold(y) .* 1e6, z .* 1e6
-    T_xz = Observable(fill(colorrange[1], length(xs), length(zs)))
-    Ω_xz = Observable(zeros(length(xs), length(zs)))
-    T_xy = Observable(fill(colorrange[1], length(xs), length(ys)))
+    T = Observable(fill(Float32(colorrange[1]), length(xs), length(ys), length(zs)))
+    D = Observable(zeros(length(xs), length(ys)))
 
-    if length(x) > 1
-        ax = Axis(fig[1, 1], xlabel = "x (µm)", ylabel = "Depth (µm)", yreversed = true,
-                  title = "Temperature at y = $(round(y[nearest(y, 0)] * 1e6, digits = 1)) µm; " *
-                          "boiling within the dashed line, coagulated within the solid line")
-        hm = heatmap!(ax, xs, zs, T_xz; colorrange)
-        contour!(ax, xs, zs, T_xz, levels = [m.T0], color = :white, linestyle = :dash)
-        contour!(ax, xs, zs, lift(log_damage, Ω_xz), levels = [log(0.5)], color = :white)
-        if length(y) > 1
-            heatmap!(Axis(fig[1, 2], xlabel = "x (µm)", ylabel = "y (µm)", aspect = DataAspect(), title = "Surface temperature"),
-                     xs, ys, T_xy; colorrange)
-            colsize!(fig.layout, 2, Aspect(1, (ys[end] - ys[1]) / (xs[end] - xs[1])))  # no gap beside the map
-        end
-        Colorbar(fig[1, 3], hm, label = "Temperature (°C)")
+    if lateral
+        ax, (ix, iy, _) = slices!(fig[1, :], fig[3, :], xs, ys, zs, T; colorrange, label = "Temperature (°C)")
+        ax.title = "Boiling within the dashed lines, coagulated within the solid lines"
+        zone_lines!(ax, xs, ys, zs, T, D, ix, iy, m.T0)
+        probe_markers!(ax, probes, (1, 2, 3))
     else
-        ax = Axis(fig[1, 1], xlabel = "Depth (µm)", ylabel = "Temperature (°C)", title = "Temperature profile")
-        lines!(ax, zs, lift(vec, T_xz))
+        i, j = nearest(xs, 0), nearest(ys, 0)
+        ax = Axis(fig[1, :], xlabel = "Depth (µm)", ylabel = "Temperature (°C)", title = "Temperature profile on the beam axis")
+        lines!(ax, zs, lift(T -> T[i, j, :], T))
         reference_lines!(ax, m)
         limits!(ax, extrema(zs)..., colorrange...)
     end
@@ -129,7 +136,8 @@ function timelapse_figure(m::Tissue, x, y, z, probes, t_end, colorrange)
     curves = [Observable(Point2f[]) for _ in probes]
     t_now = Observable(0.0)
     if !isempty(probes)
-        ax = Axis(fig[2, :], xlabel = "Time (ms)", ylabel = "Temperature (°C)", title = "Temperature at the probes")
+        ax = Axis(fig[2, :], xlabel = "Time (ms)", ylabel = "Temperature (°C)", title = "Temperature at the probes",
+                  height = 220)
         for (s, p) in enumerate(probes)
             lines!(ax, curves[s], label = "$s: $(round.(p .* 1e6, digits = 1)) µm")
         end
@@ -138,19 +146,18 @@ function timelapse_figure(m::Tissue, x, y, z, probes, t_end, colorrange)
         limits!(ax, 0, t_end * 1e3, colorrange...)
         axislegend(ax)
     end
-    Label(fig[0, :], title, fontsize = 18, tellwidth = false)  # after the rest, to span all columns
+    Label(fig[0, :], title, fontsize = 18, tellwidth = false)
 
     show! = function (f, t, T_probe)
-        T_xz[] = unfold(f.T_xz, x, 1)
-        Ω_xz[] = unfold(f.Omega_xz, x, 1)
-        T_xy[] = unfold(unfold(f.T_xy, x, 1), y, 2)
+        T[] = unfold(f.T, x, y)
+        D[] = unfold(f.coagulation_depth, x, y) .* 1e6
         k = searchsortedlast(t, f.t)
         for (s, curve) in enumerate(curves)
             curve[] = Point2f.(t[1:k] .* 1e3, T_probe[1:k, s])
         end
         t_now[] = f.t * 1e3
         title[] = "t = $(round(f.t * 1e3, digits = 3)) ms, laser $(f.I0 > 0 ? "on" : "off"), " *
-                  "maximum $(round(maximum(f.T_xz), digits = 1)) °C"
+                  "maximum $(round(maximum(f.T), digits = 1)) °C"
     end
     return fig, show!
 end
@@ -159,22 +166,22 @@ end
 function live_timelapse(m::Tissue, x, y, z, probes, t_end, T_initial)
     fig, show! = timelapse_figure(m, x, y, z, probes, t_end, (T_initial, ablation_temperature(m)))
     display(GLMakie.Screen(), fig)
-    return (args...) -> (show!(args...); sleep(0.001))  # the sleep lets the window redraw
+    return (args...) -> (show!(args...); sleep(0.001))  # the sleep lets the window redraw and react to the sliders
 end
 
 """
     plot_timelapse(res; file = nothing, framerate = 20)
 
-Replay of the time-lapse frames of `res`, recorded with `frames` in `run_simulation`: the temperature and the boiling
-and coagulated zones in the x-z plane through the beam axis, the surface temperature, and the probe temperatures, with
-a slider and a play button. With a `file` name such as `"timelapse.mp4"`, the replay is also saved as a video.
+Replay of the time-lapse frames of `res`, recorded with `frames` in `run_simulation`: the temperature in three slices
+that sliders move, with the boiling and coagulated zones, and the probe temperatures, with a time slider and a play
+button. With a `file` name such as `"timelapse.mp4"`, the replay is also saved as a video.
 """
 function plot_timelapse(res::SimulationResult; file = nothing, framerate = 20)
     isempty(res.frames) && error("the result has no time-lapse frames; run the simulation with frames > 0")
-    T_min, T_max = res.frames[1].T_xz[1], maximum(res.T_peak)
+    T_min, T_max = res.frames[1].T[1], maximum(res.T_peak)
     fig, show! = timelapse_figure(res.tissue, res.x, res.y, res.z, res.probes, res.frames[end].t,
                                   (T_min, max(T_max, T_min + 1)))
-    controls = GridLayout(fig[3, :])
+    controls = GridLayout(fig[end + 1, :])
     play = Button(controls[1, 1], label = "Play / pause")
     slider = Slider(controls[1, 2], range = eachindex(res.frames), startvalue = length(res.frames))
     on(k -> show!(res.frames[k], res.t, res.T_probe), slider.value; update = true)
@@ -204,20 +211,9 @@ Three orthogonal slices through a field of `res` given by `data`, such as `res.T
 stretched relative to x and y, and domains that start at a symmetry plane are mirrored there.
 """
 function plot_slices(res::SimulationResult, data = res.T_peak; label = "Peak temperature (°C)")
-    x, y, z = unfold(res.x) .* 1e6, unfold(res.y) .* 1e6, res.z .* 1e6
-    values = unfold(unfold(data, res.x, 1), res.y, 2)
+    values = unfold(data, res.x, res.y)
     fig = Figure(size = (900, 850))
-    ax = Axis3(fig[1, 1], xlabel = "x (µm)", ylabel = "y (µm)", zlabel = "Depth (µm)", zreversed = true,
-               viewmode = :fit)  # :fit keeps the axis labels within the figure
-    plt = volumeslices!(ax, x, y, z, values, colorrange = extrema(values))
-    Colorbar(fig[1, 2], limits = extrema(values), label = label)
-    format(c) = i -> "$(round(c[i], digits = 1)) µm"
-    sliders = SliderGrid(fig[2, 1:2],
-                         (label = "x", range = eachindex(x), format = format(x), startvalue = nearest(x, 0)),
-                         (label = "y", range = eachindex(y), format = format(y), startvalue = nearest(y, 0)),
-                         (label = "Depth", range = eachindex(z), format = format(z), startvalue = length(z))).sliders
-    for (slider, index) in zip(sliders, (:yz_index, :xz_index, :xy_index))
-        on(i -> plt[index] = i, slider.value; update = true)
-    end
+    slices!(fig[1, 1], fig[2, 1], unfold(res.x) .* 1e6, unfold(res.y) .* 1e6, res.z .* 1e6, values;
+            colorrange = extrema(values), label)
     return fig
 end

@@ -36,9 +36,9 @@ function delivered_fluence(l::Laser, n, dt)
     return l.fluence / l.duration * overlap
 end
 
-# A time-lapse frame at time t [s]: the temperature [°C] and the damage integral in the x-z plane through the beam
-# axis, the temperature [°C] of the surface cells, and the intensity [W/m²] at the peak of the beam from t on
-const Frame = @NamedTuple{t::Float64, I0::Float64, T_xz::Matrix{Float64}, Omega_xz::Matrix{Float64}, T_xy::Matrix{Float64}}
+# A time-lapse frame at time t [s]: the temperature field [°C], in single precision to save memory, the coagulation
+# depth [m] of each column, and the intensity [W/m²] at the peak of the beam from t on
+const Frame = @NamedTuple{t::Float64, I0::Float64, T::Array{Float32, 3}, coagulation_depth::Matrix{Float64}}
 
 struct SimulationResult
     tissue     :: Tissue
@@ -136,7 +136,6 @@ function run_simulation(m::Tissue, l, ::Type{A}; t_end, dt, depth, dz, beam = (x
     snap_steps = sort(round.(Int, snapshots ./ dt))
     nsteps = round(Int, t_end / dt)
     frame_steps = round.(Int, range(0, nsteps, length = frames))
-    j0 = nearest(yc, 0.0)  # the x-z plane of the frames, through the beam axis
     show_frame = live ? live_timelapse(m, xc, yc, z, probes, t_end, T_initial) : Returns(nothing)
 
     T = A(fill(T_initial + T_K, length(xc), length(yc), N))
@@ -161,8 +160,9 @@ function run_simulation(m::Tissue, l, ::Type{A}; t_end, dt, depth, dz, beam = (x
             js += 1
         end
         if jf <= frames && frame_steps[jf] <= n || ablating && frames > 0
-            push!(frame_list, (t = t, I0 = F / dt, T_xz = Array(T[:, j0, :]) .- T_K, Omega_xz = Array(Omega[:, j0, :]),
-                               T_xy = Array(T[:, :, 1]) .- T_K))
+            Ω = Array(Omega)
+            push!(frame_list, (t = t, I0 = F / dt, T = Float32.(Array(T) .- T_K),
+                               coagulation_depth = [coagulation_depth(view(Ω, i, j, :), z) for i in axes(Ω, 1), j in axes(Ω, 2)]))
             show_frame(frame_list[end], t_rec, permutedims(reshape(T_rec, length(probes), length(t_rec))))
             while jf <= frames && frame_steps[jf] <= n
                 jf += 1
@@ -225,9 +225,13 @@ function coagulation_depth(res::SimulationResult; x = 0.0, y = 0.0)
 end
 
 # The same for a column with damage integral Ω at the depths z, the bottom when it is coagulated throughout
-function coagulation_depth(Ω::AbstractVector, z)
-    Ω[1] < 0.5 && return 0.0
-    i = findlast(>=(0.5), Ω)
-    i == length(Ω) && return z[end]
-    return z[i] + (z[i + 1] - z[i]) * log(Ω[i] / 0.5) / log(Ω[i] / Ω[i + 1])
+coagulation_depth(Ω::AbstractVector, z) = front_depth(Ω, z, 0.5, log)
+
+# Depth at which the values v of a column at the depths z fall below the level, interpolated linearly in f(v);
+# 0 when v[1] is below the level, and the bottom when no value is
+function front_depth(v, z, level, f = identity)
+    v[1] < level && return 0.0
+    i = findlast(>=(level), v)
+    i == length(v) && return z[end]
+    return z[i] + (z[i + 1] - z[i]) * (f(v[i]) - f(level)) / (f(v[i]) - f(v[i + 1]))
 end

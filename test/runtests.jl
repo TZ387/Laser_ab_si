@@ -75,11 +75,12 @@ end
             @test maximum(abs.(res.T_snapshot[:, :, :, j] .- exact)) < 2e-3 * (maximum(exact) - 36)
         end
 
-        # The time-lapse frames at 0, 50 and 100 µs are slices of the same fields
+        # The time-lapse frames at 0, 50 and 100 µs hold the same fields, in single precision
         @test [f.t for f in res.frames] ≈ [0; times]
-        @test res.frames[2].T_xz == res.T_snapshot[:, 1, :, 1]
-        @test res.frames[3].T_xy == res.T_snapshot[:, :, 1, 2]
-        @test res.frames[3].Omega_xz == res.Omega[:, 1, :]
+        @test res.frames[2].T == Float32.(res.T_snapshot[:, :, :, 1])
+        @test res.frames[3].T == Float32.(res.T_snapshot[:, :, :, 2])
+        depth = [coagulation_depth(res.Omega[i, j, :], res.z) for i in eachindex(res.x), j in eachindex(res.y)]
+        @test res.frames[3].coagulation_depth == depth
     end
 
     @testset "Energy conservation of a pulse train" begin
@@ -151,8 +152,8 @@ end
             for f in (:fluence, :T_probe, :T_snapshot, :T_peak, :T, :Omega)
                 @test getfield(gpu, f) ≈ getfield(cpu, f) rtol = 1e-12
             end
-            for f in (:T_xz, :Omega_xz, :T_xy)
-                @test getfield.(gpu.frames, f) ≈ getfield.(cpu.frames, f) rtol = 1e-12
+            for f in (:T, :coagulation_depth)
+                @test getfield.(gpu.frames, f) ≈ getfield.(cpu.frames, f) rtol = 1e-6  # T in single precision
             end
         else
             @test_skip CUDA.functional()
