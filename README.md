@@ -192,7 +192,7 @@ res = run_simulation(tissue, laser; beam = gaussian(w),
 coagulation_depth(res; x = 0.3e-3)                     # [m], in the column nearest to x = 0.3 mm, y = 0
 ```
 
-The laser's fluence is then the peak fluence, on the beam axis.
+The laser's fluence is then the peak fluence, on the beam axis. `plot_results` then also shows the peak temperature in the x–z plane through the beam axis, with the boundary of the coagulated zone.
 
 Instead of a `Laser`, `run_simulation` and `ablation_threshold` accept any temporal shape of the intensity [W/m²]: a function of time, such as `t -> t < 300e-6 ? 2e7 : 0.0`, or a vector whose element `n` is the intensity from `(n - 1)dt` to `n dt`, zero after its end (Example 4). For a function, `ablation_threshold` needs `t_end`, the end of the irradiation.
 
