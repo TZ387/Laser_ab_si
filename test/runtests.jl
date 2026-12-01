@@ -67,7 +67,7 @@ end
         F, w, dt = 500.0, 10e-6, 0.2e-6
         D = skin.k / (skin.rho * c_liquid)
         times = [50e-6, 100e-6]  # the peak has dropped by 31 % and 47 % through lateral diffusion
-        res = run_simulation(skin, [F / dt]; beam = (x, y) -> exp(-2(x^2 + y^2) / w^2), x = (0, 30e-6), y = (0, 30e-6),
+        res = run_simulation(skin, [F / dt]; beam = gaussian(w), x = (0, 30e-6), y = (0, 30e-6),
                              dx = 1e-6, t_end = 100e-6, dt, depth = 30e-6, dz = 0.25e-6, snapshots = times)
         for (j, t) in enumerate(times)
             exact = [36 + analytic_pulse(hypot(x, y), z, t - dt; F, w, mu = skin.mu, k = skin.k, D)
@@ -85,7 +85,7 @@ end
 
         # A Gaussian beam on a quarter domain that holds all of it: the energy is F π w²/8
         w, X, dx, dz = 20e-6, 80e-6, 8e-6, 0.5e-6
-        res = run_simulation(skin, Laser(fluence = F, duration = 300e-6); beam = (x, y) -> exp(-2(x^2 + y^2) / w^2),
+        res = run_simulation(skin, Laser(fluence = F, duration = 300e-6); beam = gaussian(w),
                              x = (0, X), y = (0, X), dx, t_end = 0.5e-3, dt = 0.7e-6, depth = 100e-6, dz)
         stored = sum(skin.rho * c_liquid .* (res.T .- 36)) * dx^2 * dz
         @test stored ≈ F * π * w^2 / 8 * erf(sqrt(2) * X / w)^2 * (1 - exp(-skin.mu * 100e-6)) rtol = 1e-8
@@ -134,7 +134,7 @@ end
         if CUDA.functional()
             # A Gaussian beam through boiling up to the onset of ablation, with probes and snapshots
             laser = Laser(fluence = 1e4, duration = 300e-6)
-            kw = (beam = (x, y) -> exp(-2(x^2 + y^2) / 30e-6^2), x = (0, 60e-6), y = (0, 60e-6), dx = 5e-6, t_end = 1e-3,
+            kw = (beam = gaussian(30e-6), x = (0, 60e-6), y = (0, 60e-6), dx = 5e-6, t_end = 1e-3,
                   dt = 1e-6, depth = 100e-6, dz = 0.5e-6, probes = [0, (20e-6, 10e-6, 5e-6)], snapshots = [100e-6])
             gpu, cpu = run_simulation(skin, laser; kw..., use_gpu = true), run_simulation(skin, laser; kw...)
             @test gpu.t_ablation == cpu.t_ablation !== nothing

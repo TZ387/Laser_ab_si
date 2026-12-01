@@ -11,6 +11,7 @@ Instructions for AI coding agents working in this repository.
 - `src/LaserAblation.jl` — top-level module. Includes the source files and exports the public API; a new public function must be exported here.
 - `src/Tissue.jl` — `Tissue`: tissue and water properties, with defaults from the paper's Table 1.
 - `src/Cavity.jl` — equation of state of the water-filled cavity: saturation pressure, relative volume, effective heat capacity, `cavity_state`, `ablation_temperature`.
+- `src/Beam.jl` — lateral beam profiles (`gaussian`, `super_gaussian`, `flat_top`, `rectangle`), functions of the position relative to the beam axis.
 - `src/Solver.jl` — `Laser`, the fluence delivered per time step by a `Laser` or an intensity function or vector (`delivered_fluence`), `SimulationResult`, the explicit time stepping on the CPU or a CUDA GPU (`stepped_temperature`, `run_simulation`), `ablation_threshold`, `coagulation_depth`.
 - `src/Plotting.jl` — `plot_results` (GLMakie).
 - `Examples/` — runnable scripts for end users (see below).

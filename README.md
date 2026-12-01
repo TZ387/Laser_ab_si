@@ -18,7 +18,7 @@ In this part the tissue is a homogeneous medium. The depth below the surface is 
 
 #### Light absorption
 
-The intensity (power per unit area) entering the surface is $I_0(t)\, f(x, y)$: the intensity $I_0(t)$ at the peak of the beam times the lateral beam profile $f$, whose maximum is 1. The temporal shape $I_0(t)$ can be given in three ways. A `Laser` is a train of flat-top pulses of duration $\tau$ and fluence $F$ (energy per unit area): $I_0 = F/\tau$ during a pulse and 0 between pulses, whose spacing is set by `rep_rate`. Any other temporal shape can be given as a function $I_0(t)$, or as a vector with the intensity in each time step. The profile `beam` is any function $f(x, y)$ of the position relative to the beam axis; by default $f = 1$, a uniform beam. Fluences, such as $F$ and the ablation threshold, are therefore peak fluences. The pulse energy is $F \int f\, dx\, dy$, e.g. $\pi w^2 F/2$ for a Gaussian beam of $1/e^2$ radius $w$. Inside the tissue the light is attenuated according to Beer's law,
+The intensity (power per unit area) entering the surface is $I_0(t)\, f(x, y)$: the intensity $I_0(t)$ at the peak of the beam times the lateral beam profile $f$, whose maximum is 1. The temporal shape $I_0(t)$ can be given in three ways. A `Laser` is a train of flat-top pulses of duration $\tau$ and fluence $F$ (energy per unit area): $I_0 = F/\tau$ during a pulse and 0 between pulses, whose spacing is set by `rep_rate`. Any other temporal shape can be given as a function $I_0(t)$, or as a vector with the intensity in each time step. The profile `beam` is any function $f(x, y)$ of the position relative to the beam axis; by default $f = 1$, a uniform beam. Common profiles are provided ([src/Beam.jl](src/Beam.jl)): a Gaussian $e^{-2(x^2/w_x^2 + y^2/w_y^2)}$ (`gaussian(w)` or, elliptical, `gaussian(wx, wy)`), a super-Gaussian $e^{-2(r/w)^n}$ (`super_gaussian(w, n)`), which for large $n$ is a flat top with soft edges, a sharp-edged flat-top disc of radius $r$ (`flat_top(r)`) and a rectangle of half-widths $a$, $b$ (`rectangle(a, b)`). Fluences, such as $F$ and the ablation threshold, are therefore peak fluences. The pulse energy is $F \int f\, dx\, dy$, e.g. $\pi w^2 F/2$ for a Gaussian beam of $1/e^2$ radius $w$. Inside the tissue the light is attenuated according to Beer's law,
 
 $$I(x, y, z, t) = I_0(t)\, f(x, y)\, e^{-\mu z},$$
 
@@ -159,6 +159,7 @@ With both parts together, the loop does the following at each time $t = n\Delta 
 |---|---|
 | [src/Tissue.jl](src/Tissue.jl) | `Tissue`: optical, thermal and mechanical properties (defaults from the paper's Table 1) |
 | [src/Cavity.jl](src/Cavity.jl) | Equation of state of the cavity, `cavity_state`, `ablation_temperature` |
+| [src/Beam.jl](src/Beam.jl) | Lateral beam profiles: `gaussian`, `super_gaussian`, `flat_top`, `rectangle` |
 | [src/Solver.jl](src/Solver.jl) | `Laser` pulse train or any intensity $I_0(t)$, `run_simulation` on a 3D grid (CPU or GPU), `ablation_threshold`, `coagulation_depth` |
 | [src/Plotting.jl](src/Plotting.jl) | `plot_results` (GLMakie) |
 | [Examples/](Examples) | Runnable scripts for single pulses, ablation thresholds, pulse trains and other pulse shapes |
@@ -181,11 +182,11 @@ plot_results(res)
 
 `run_simulation` returns the probe temperatures over time, the temperature fields at the snapshot times, the peak temperature and final damage `Ω` in each cell, and the time at which ablation starts (`nothing` if it does not). The fields are arrays indexed by (x, y, z), with the cell centres in `res.x`, `res.y` and `res.z`.
 
-Without a beam profile, `run_simulation` computes one column on the axis of a uniform beam, the 1D model of the paper, as above. A lateral profile is given as `beam`, a function of the position relative to the beam axis with maximum 1, together with the lateral ranges of the domain and its cell size:
+Without a beam profile, `run_simulation` computes one column on the axis of a uniform beam, the 1D model of the paper, as above. A lateral profile is given as `beam`, together with the lateral ranges of the domain and its cell size. It is one of `gaussian`, `super_gaussian`, `flat_top` and `rectangle`, or any function of the position relative to the beam axis with maximum 1, such as an array of microbeams:
 
 ```julia
 w = 0.5e-3                                             # 1/e² radius of a Gaussian beam [m]
-res = run_simulation(tissue, laser; beam = (x, y) -> exp(-2(x^2 + y^2) / w^2),
+res = run_simulation(tissue, laser; beam = gaussian(w),
                      x = (0, 1e-3), y = (0, 1e-3), dx = 25e-6,              # a quarter of the beam
                      t_end = 2.3e-3, dt = 1e-6, depth = 100e-6, dz = 0.5e-6, probes = [0, (w, 0, 0)])
 coagulation_depth(res; x = 0.3e-3)                     # [m], in the column nearest to x = 0.3 mm, y = 0
