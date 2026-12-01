@@ -60,7 +60,7 @@ The total is $\Delta Q = \Delta Q^{\rm abs} + \Delta Q^{\rm cond}$. The heat one
 
 The temperature rise of a cell is its heat input divided by its heat capacity, $\Delta T = \Delta Q / (\rho c)$. The scheme is explicit: $\Delta Q$ is computed for all cells from the temperatures at the start of the step, and then all cells are updated together. The loop starts with every cell at `T_initial` and repeats the following at each time $t = n\Delta t$ until `t_end`:
 
-1. **Record.** The probe temperatures are saved every `record_every` steps and at the last step. A probe is a point $(x, y, z)$, or a depth on the beam axis $x = y = 0$. Its temperature is interpolated linearly between the cell centres in each direction; beyond the outermost centres, e.g. at $z = 0$, it takes the value of the outermost cell. The whole temperature field is saved when $t$ reaches a snapshot time.
+1. **Record.** The probe temperatures are saved every `record_every` steps and at the last step. A probe is a point $(x, y, z)$, or a depth on the beam axis $x = y = 0$. Its temperature is interpolated linearly between the cell centres in each direction; beyond the outermost centres, e.g. at $z = 0$, it takes the value of the outermost cell. The whole temperature field is saved when $t$ reaches a snapshot time. With `frames` > 0, time-lapse frames are saved at that many equally spaced times from 0 to `t_end`, and at the onset of ablation: the temperature and the damage integral in the x–z plane through the beam axis, and the temperature of the surface cells.
 2. **Heat input.** Compute $F_{\rm step}$ and $\Delta Q$ for every cell.
 3. **Temperature update.** $T \leftarrow T + \Delta Q / (\rho c)$ in every cell.
 4. **Damage and peak temperature.** With the new temperatures, advance the damage integral (see Thermal damage below) and the peak temperature of each cell.
@@ -161,7 +161,7 @@ With both parts together, the loop does the following at each time $t = n\Delta 
 | [src/Cavity.jl](src/Cavity.jl) | Equation of state of the cavity, `cavity_state`, `ablation_temperature` |
 | [src/Beam.jl](src/Beam.jl) | Lateral beam profiles: `gaussian`, `super_gaussian`, `flat_top`, `rectangle` |
 | [src/Solver.jl](src/Solver.jl) | `Laser` pulse train or any intensity $I_0(t)$, `run_simulation` on a 3D grid (CPU or GPU), `ablation_threshold`, `coagulation_depth` |
-| [src/Plotting.jl](src/Plotting.jl) | `plot_results` (GLMakie) |
+| [src/Plotting.jl](src/Plotting.jl) | `plot_results`, `plot_timelapse` (GLMakie) |
 | [Examples/](Examples) | Runnable scripts for single pulses, ablation thresholds, pulse trains, other pulse shapes, beams of finite size and arrays of microbeams |
 | [test/runtests.jl](test/runtests.jl) | Tests |
 
@@ -194,7 +194,7 @@ coagulation_depth(res; x = 0.3e-3)                     # [m], in the column near
 
 The laser's fluence is then the peak fluence, on the beam axis. Examples 5 and 6 show a single beam and an array of microbeams.
 
-`plot_results` shows the probe temperatures and the temperature and damage profiles on the beam axis. For a 3D run it adds the peak temperature in the x–z plane through the beam axis, with the boiled (above 100 °C) and coagulated zones and the probe positions; the delivered fluence and the coagulation depth along x and as maps over the surface; and the coagulated volume. A domain that starts at a symmetry plane of the beam is mirrored there in all plots, to show the whole beam.
+`plot_results` shows the probe temperatures and the temperature and damage profiles on the beam axis. For a 3D run it adds the peak temperature in the x–z plane through the beam axis, with the boiled (above 100 °C) and coagulated zones and the probe positions; the delivered fluence and the coagulation depth along x and as maps over the surface; and the coagulated volume. A domain that starts at a symmetry plane of the beam is mirrored there in all plots, to show the whole beam. With `frames = 100`, `run_simulation` also records a time-lapse of the temperature and the boiling and coagulated zones in the x–z plane and of the surface temperature, which `plot_timelapse(res)` replays with a slider and a play button, and `plot_timelapse(res; file = "timelapse.mp4")` also saves as a video. With `live = true` the time-lapse is shown during the run.
 
 Instead of a `Laser`, `run_simulation` and `ablation_threshold` accept any temporal shape of the intensity [W/m²]: a function of time, such as `t -> t < 300e-6 ? 2e7 : 0.0`, or a vector whose element `n` is the intensity from `(n - 1)dt` to `n dt`, zero after its end (Example 4). For a function, `ablation_threshold` needs `t_end`, the end of the irradiation.
 

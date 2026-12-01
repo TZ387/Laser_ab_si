@@ -1,5 +1,6 @@
 # Single Er:YAG pulse with a beam of finite size, in 3D
 using LaserAblation
+using GLMakie
 
 tissue = Tissue()  # human skin, paper Table 1
 
@@ -29,6 +30,8 @@ res = run_simulation(tissue, laser;
     T_initial = 36.0,     # Initial temperature [°C]
     probes = [0, 10e-6, (w, 0, 0)],          # Temperature probes: depths on the beam axis or points (x, y, z) [m]
     snapshots = [300e-6, 600e-6, 1200e-6],   # Times of the temperature fields [s]
+    frames = 100,         # Number of time-lapse frames, for plot_timelapse
+    live = false,         # Show the time-lapse during the run
     use_gpu = false,      # Run the time loop on an NVIDIA GPU (needs CUDA); worth it for finer or larger grids
 )
 
@@ -40,3 +43,4 @@ println("Coagulation depth:        ", round(coagulation_depth(res) * 1e6, digits
 res.t_ablation === nothing || println("Ablation starts at ", round(res.t_ablation * 1e6, digits = 1), " µs")
 
 display(plot_results(res))
+display(GLMakie.Screen(), plot_timelapse(res))  # in a new window; plot_timelapse(res; file = "timelapse.mp4") also saves a video

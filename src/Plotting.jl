@@ -94,3 +94,104 @@ function plot_results(res::SimulationResult)
     Colorbar(fig[3, 3][1, 2], hm, label = "Coagulation depth (µm)")
     return fig
 end
+
+# Time-lapse figure of a run on the cells x, y, z with the given probes, up to t_end, with a fixed colour range.
+# Returns the figure and a function show!(frame, t, T_probe) that draws a frame and the probe temperatures T_probe,
+# recorded at the times t, up to the time of the frame.
+function timelapse_figure(m::Tissue, x, y, z, probes, t_end, colorrange)
+    fig = Figure(size = (1500, 850))
+    title = Observable("")
+    xs, ys, zs = unfold(x) .* 1e6, unfold(y) .* 1e6, z .* 1e6
+    T_xz = Observable(fill(colorrange[1], length(xs), length(zs)))
+    Ω_xz = Observable(zeros(length(xs), length(zs)))
+    T_xy = Observable(fill(colorrange[1], length(xs), length(ys)))
+
+    if length(x) > 1
+        ax = Axis(fig[1, 1], xlabel = "x (µm)", ylabel = "Depth (µm)", yreversed = true,
+                  title = "Temperature at y = $(round(y[nearest(y, 0)] * 1e6, digits = 1)) µm; " *
+                          "boiling within the dashed line, coagulated within the solid line")
+        hm = heatmap!(ax, xs, zs, T_xz; colorrange)
+        contour!(ax, xs, zs, T_xz, levels = [m.T0], color = :white, linestyle = :dash)
+        contour!(ax, xs, zs, lift(log_damage, Ω_xz), levels = [log(0.5)], color = :white)
+        if length(y) > 1
+            heatmap!(Axis(fig[1, 2], xlabel = "x (µm)", ylabel = "y (µm)", aspect = DataAspect(), title = "Surface temperature"),
+                     xs, ys, T_xy; colorrange)
+            colsize!(fig.layout, 2, Aspect(1, (ys[end] - ys[1]) / (xs[end] - xs[1])))  # no gap beside the map
+        end
+        Colorbar(fig[1, 3], hm, label = "Temperature (°C)")
+    else
+        ax = Axis(fig[1, 1], xlabel = "Depth (µm)", ylabel = "Temperature (°C)", title = "Temperature profile")
+        lines!(ax, zs, lift(vec, T_xz))
+        reference_lines!(ax, m)
+        limits!(ax, extrema(zs)..., colorrange...)
+    end
+
+    curves = [Observable(Point2f[]) for _ in probes]
+    t_now = Observable(0.0)
+    if !isempty(probes)
+        ax = Axis(fig[2, :], xlabel = "Time (ms)", ylabel = "Temperature (°C)", title = "Temperature at the probes")
+        for (s, p) in enumerate(probes)
+            lines!(ax, curves[s], label = "$s: $(round.(p .* 1e6, digits = 1)) µm")
+        end
+        vlines!(ax, t_now, color = :black)
+        reference_lines!(ax, m)
+        limits!(ax, 0, t_end * 1e3, colorrange...)
+        axislegend(ax)
+    end
+    Label(fig[0, :], title, fontsize = 18, tellwidth = false)  # after the rest, to span all columns
+
+    show! = function (f, t, T_probe)
+        T_xz[] = unfold(f.T_xz, x, 1)
+        Ω_xz[] = unfold(f.Omega_xz, x, 1)
+        T_xy[] = unfold(unfold(f.T_xy, x, 1), y, 2)
+        k = searchsortedlast(t, f.t)
+        for (s, curve) in enumerate(curves)
+            curve[] = Point2f.(t[1:k] .* 1e3, T_probe[1:k, s])
+        end
+        t_now[] = f.t * 1e3
+        title[] = "t = $(round(f.t * 1e3, digits = 3)) ms, laser $(f.I0 > 0 ? "on" : "off"), " *
+                  "maximum $(round(maximum(f.T_xz), digits = 1)) °C"
+    end
+    return fig, show!
+end
+
+# Shows the time-lapse in a new window during a run; returns the function that draws each frame
+function live_timelapse(m::Tissue, x, y, z, probes, t_end, T_initial)
+    fig, show! = timelapse_figure(m, x, y, z, probes, t_end, (T_initial, ablation_temperature(m)))
+    display(GLMakie.Screen(), fig)
+    return (args...) -> (show!(args...); sleep(0.001))  # the sleep lets the window redraw
+end
+
+"""
+    plot_timelapse(res; file = nothing, framerate = 20)
+
+Replay of the time-lapse frames of `res`, recorded with `frames` in `run_simulation`: the temperature and the boiling
+and coagulated zones in the x-z plane through the beam axis, the surface temperature, and the probe temperatures, with
+a slider and a play button. With a `file` name such as `"timelapse.mp4"`, the replay is also saved as a video.
+"""
+function plot_timelapse(res::SimulationResult; file = nothing, framerate = 20)
+    isempty(res.frames) && error("the result has no time-lapse frames; run the simulation with frames > 0")
+    T_min, T_max = res.frames[1].T_xz[1], maximum(res.T_peak)
+    fig, show! = timelapse_figure(res.tissue, res.x, res.y, res.z, res.probes, res.frames[end].t,
+                                  (T_min, max(T_max, T_min + 1)))
+    controls = GridLayout(fig[3, :])
+    play = Button(controls[1, 1], label = "Play / pause")
+    slider = Slider(controls[1, 2], range = eachindex(res.frames), startvalue = length(res.frames))
+    on(k -> show!(res.frames[k], res.t, res.T_probe), slider.value; update = true)
+
+    playing = Ref(false)
+    on(play.clicks) do _
+        playing[] = !playing[]
+        playing[] && @async begin
+            slider.value[] == length(res.frames) && set_close_to!(slider, 1)
+            while playing[] && slider.value[] < length(res.frames)
+                sleep(1 / framerate)
+                set_close_to!(slider, slider.value[] + 1)
+            end
+            playing[] = false
+        end
+    end
+
+    file === nothing || record(k -> set_close_to!(slider, k), fig, file, eachindex(res.frames); framerate)
+    return fig
+end

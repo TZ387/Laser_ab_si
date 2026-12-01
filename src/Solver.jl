@@ -36,6 +36,10 @@ function delivered_fluence(l::Laser, n, dt)
     return l.fluence / l.duration * overlap
 end
 
+# A time-lapse frame at time t [s]: the temperature [°C] and the damage integral in the x-z plane through the beam
+# axis, the temperature [°C] of the surface cells, and the intensity [W/m²] at the peak of the beam from t on
+const Frame = @NamedTuple{t::Float64, I0::Float64, T_xz::Matrix{Float64}, Omega_xz::Matrix{Float64}, T_xy::Matrix{Float64}}
+
 struct SimulationResult
     tissue     :: Tissue
     x          :: Vector{Float64}             # Lateral cell centres [m]
@@ -47,6 +51,7 @@ struct SimulationResult
     T_probe    :: Matrix{Float64}             # Temperature at the probes [°C], (length(t), length(probes))
     t_snapshot :: Vector{Float64}             # Times of the snapshots [s]
     T_snapshot :: Array{Float64, 4}           # Temperature fields [°C], (length(x), length(y), length(z), length(t_snapshot))
+    frames     :: Vector{Frame}               # Time-lapse frames, equally spaced in time and at the onset of ablation
     T_peak     :: Array{Float64, 3}           # Peak temperature of each cell [°C]
     T          :: Array{Float64, 3}           # Final temperature [°C]
     Omega      :: Array{Float64, 3}           # Arrhenius damage integral, eq. (10), at the end
@@ -87,7 +92,8 @@ nearest(c, p) = argmin(abs.(c .- p))
 
 """
     run_simulation(tissue, laser; t_end, dt, depth, dz, beam = (x, y) -> 1.0, x = 0.0, y = 0.0, dx = Inf,
-                   T_initial = 36.0, probes = [], snapshots = [], record_every = 1, use_gpu = false)
+                   T_initial = 36.0, probes = [], snapshots = [], record_every = 1, live = false,
+                   frames = live ? 100 : 0, use_gpu = false)
 
 Simulate the temperature field from `t = 0` to `t_end` [s] with time step `dt` [s] on cells of size
 `dz` [m] down to `depth` [m]. `laser` is the intensity entering the tissue at the peak of the beam: a
@@ -99,8 +105,9 @@ at a symmetry plane of the beam needs only one half or quarter of the beam. A si
 of a range gives one column at that position, the 1D model. The simulation stops at the onset of
 ablation. The temperature at the `probes`, given as depths [m] on the beam axis or as points
 `(x, y, z)` [m], is recorded every `record_every` steps, and the whole field at the `snapshots` times
-[s]. With `use_gpu = true` the time loop runs on an NVIDIA GPU with CUDA.jl; the results are ordinary
-arrays either way.
+[s]. `frames` time-lapse frames are recorded at equal intervals, for `plot_timelapse`; with
+`live = true` they are also shown during the run. With `use_gpu = true` the time loop runs on an
+NVIDIA GPU with CUDA.jl; the results are ordinary arrays either way.
 """
 function run_simulation(m::Tissue, l; use_gpu = false, kwargs...)
     use_gpu && !CUDA.functional() && error("use_gpu = true, but CUDA.jl found no usable NVIDIA GPU")
@@ -108,7 +115,8 @@ function run_simulation(m::Tissue, l; use_gpu = false, kwargs...)
 end
 
 function run_simulation(m::Tissue, l, ::Type{A}; t_end, dt, depth, dz, beam = (x, y) -> 1.0, x = 0.0, y = 0.0,
-                        dx = Inf, T_initial = 36.0, probes = Float64[], snapshots = Float64[], record_every = 1) where {A}
+                        dx = Inf, T_initial = 36.0, probes = Float64[], snapshots = Float64[], record_every = 1,
+                        live = false, frames = live ? 100 : 0) where {A}
     dt_max = m.rho * (m.w * m.cw + (1 - m.w) * m.cs) / (2 * m.k * (2 / dx^2 + 1 / dz^2))  # eq. (13) in 3D
     dt <= dt_max || error("dt = $dt s is above the stability limit of $dt_max s")
 
@@ -126,18 +134,22 @@ function run_simulation(m::Tissue, l, ::Type{A}; t_end, dt, depth, dz, beam = (x
     probe_i = [L[sx[a][1], sy[b][1], sz[c][1]] for a in 1:2, b in 1:2, c in 1:2, (sx, sy, sz) in stencils]
     probe_w = A([sx[a][2] * sy[b][2] * sz[c][2] for a in 1:2, b in 1:2, c in 1:2, (sx, sy, sz) in stencils])
     snap_steps = sort(round.(Int, snapshots ./ dt))
+    nsteps = round(Int, t_end / dt)
+    frame_steps = round.(Int, range(0, nsteps, length = frames))
+    j0 = nearest(yc, 0.0)  # the x-z plane of the frames, through the beam axis
+    show_frame = live ? live_timelapse(m, xc, yc, z, probes, t_end, T_initial) : Returns(nothing)
 
     T = A(fill(T_initial + T_K, length(xc), length(yc), N))
     T_new = similar(T)
     T_peak = copy(T)
     Omega = zero(T)
-    t_rec, T_rec, t_snap, T_snap = Float64[], Float64[], Float64[], Float64[]
+    t_rec, T_rec, t_snap, T_snap, frame_list = Float64[], Float64[], Float64[], Float64[], Frame[]
     t_ablation = nothing
     F_total = 0.0
-    js = 1
-    nsteps = round(Int, t_end / dt)
+    js = jf = 1
     for n in 0:nsteps
         t = n * dt
+        F = delivered_fluence(l, n, dt)::Float64  # keeps the step type-stable when an intensity function is not
         ablating = maximum(T) >= T_abl
         if n % record_every == 0 || n == nsteps || ablating
             push!(t_rec, t)
@@ -148,13 +160,20 @@ function run_simulation(m::Tissue, l, ::Type{A}; t_end, dt, depth, dz, beam = (x
             append!(T_snap, Array(T) .- T_K)
             js += 1
         end
+        if jf <= frames && frame_steps[jf] <= n || ablating && frames > 0
+            push!(frame_list, (t = t, I0 = F / dt, T_xz = Array(T[:, j0, :]) .- T_K, Omega_xz = Array(Omega[:, j0, :]),
+                               T_xy = Array(T[:, :, 1]) .- T_K))
+            show_frame(frame_list[end], t_rec, permutedims(reshape(T_rec, length(probes), length(t_rec))))
+            while jf <= frames && frame_steps[jf] <= n
+                jf += 1
+            end
+        end
         if ablating
             t_ablation = t
             break
         end
         n == nsteps && break
 
-        F = delivered_fluence(l, n, dt)::Float64  # keeps the step type-stable when an intensity function is not
         F_total += F
         T_new .= stepped_temperature.(Ref(T), CartesianIndices(T), Ref(m), F, Ref(profile), Ref(absorbed), g_xy, g_z)
         T, T_new = T_new, T
@@ -164,7 +183,7 @@ function run_simulation(m::Tissue, l, ::Type{A}; t_end, dt, depth, dz, beam = (x
 
     return SimulationResult(m, xc, yc, z, F_total .* Array(profile), t_rec, probes,
                             permutedims(reshape(T_rec, length(probes), length(t_rec))), t_snap,
-                            reshape(T_snap, size(T)..., length(t_snap)), Array(T_peak) .- T_K,
+                            reshape(T_snap, size(T)..., length(t_snap)), frame_list, Array(T_peak) .- T_K,
                             Array(T) .- T_K, Array(Omega), t_ablation)
 end
 

@@ -68,12 +68,18 @@ end
         D = skin.k / (skin.rho * c_liquid)
         times = [50e-6, 100e-6]  # the peak has dropped by 31 % and 47 % through lateral diffusion
         res = run_simulation(skin, [F / dt]; beam = gaussian(w), x = (0, 30e-6), y = (0, 30e-6),
-                             dx = 1e-6, t_end = 100e-6, dt, depth = 30e-6, dz = 0.25e-6, snapshots = times)
+                             dx = 1e-6, t_end = 100e-6, dt, depth = 30e-6, dz = 0.25e-6, snapshots = times, frames = 3)
         for (j, t) in enumerate(times)
             exact = [36 + analytic_pulse(hypot(x, y), z, t - dt; F, w, mu = skin.mu, k = skin.k, D)
                      for x in res.x, y in res.y, z in res.z]  # the pulse ends after the first step
             @test maximum(abs.(res.T_snapshot[:, :, :, j] .- exact)) < 2e-3 * (maximum(exact) - 36)
         end
+
+        # The time-lapse frames at 0, 50 and 100 µs are slices of the same fields
+        @test [f.t for f in res.frames] ≈ [0; times]
+        @test res.frames[2].T_xz == res.T_snapshot[:, 1, :, 1]
+        @test res.frames[3].T_xy == res.T_snapshot[:, :, 1, 2]
+        @test res.frames[3].Omega_xz == res.Omega[:, 1, :]
     end
 
     @testset "Energy conservation of a pulse train" begin
@@ -106,7 +112,9 @@ end
         F_th = [ablation_threshold(skin, Laser(fluence = 0, duration = τ); grid...) for τ in (100e-6, 300e-6, 900e-6)]
         @test issorted(F_th)  # paper Fig. 7
         laser(F) = Laser(fluence = F, duration = 300e-6)
-        @test run_simulation(skin, laser(1.01F_th[2]); t_end = 300e-6, grid...).t_ablation !== nothing
+        res = run_simulation(skin, laser(1.01F_th[2]); t_end = 300e-6, grid..., frames = 2)
+        @test res.t_ablation !== nothing
+        @test [f.t for f in res.frames] == [0, res.t_ablation]  # the last frame is at the onset of ablation
         @test run_simulation(skin, laser(0.99F_th[2]); t_end = 300e-6, grid...).t_ablation === nothing
 
         z_coag = [coagulation_depth(run_simulation(skin, laser(F); t_end = 5.3e-3, grid...)) for F in (0.3e4, 0.6e4)]
@@ -136,11 +144,15 @@ end
             # A Gaussian beam through boiling up to the onset of ablation, with probes and snapshots
             laser = Laser(fluence = 1e4, duration = 300e-6)
             kw = (beam = gaussian(30e-6), x = (0, 60e-6), y = (0, 60e-6), dx = 5e-6, t_end = 1e-3,
-                  dt = 1e-6, depth = 100e-6, dz = 0.5e-6, probes = [0, (20e-6, 10e-6, 5e-6)], snapshots = [100e-6])
+                  dt = 1e-6, depth = 100e-6, dz = 0.5e-6, probes = [0, (20e-6, 10e-6, 5e-6)], snapshots = [100e-6],
+                  frames = 5)
             gpu, cpu = run_simulation(skin, laser; kw..., use_gpu = true), run_simulation(skin, laser; kw...)
             @test gpu.t_ablation == cpu.t_ablation !== nothing
             for f in (:fluence, :T_probe, :T_snapshot, :T_peak, :T, :Omega)
                 @test getfield(gpu, f) ≈ getfield(cpu, f) rtol = 1e-12
+            end
+            for f in (:T_xz, :Omega_xz, :T_xy)
+                @test getfield.(gpu.frames, f) ≈ getfield.(cpu.frames, f) rtol = 1e-12
             end
         else
             @test_skip CUDA.functional()
