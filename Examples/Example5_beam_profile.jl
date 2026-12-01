@@ -21,7 +21,7 @@ dx = 15e-6                     # Lateral cell size [m]
 res = run_simulation(tissue, laser;
     beam,
     x = (0, 0.45e-3),     # Lateral range of the domain [m]; starting at the beam axis, it holds a quarter of the beam
-    y = (0, 0.45e-3),
+    y = (0, 0.45e-3),     # for a beam that is not symmetric about x = 0 and y = 0, use (-0.45e-3, 0.45e-3) in both
     dx,                   # Lateral cell size [m], set above
     t_end = 2.3e-3,       # End of the simulation [s]: 2 ms after the pulse
     dt = 1e-6,            # Time step [s]
@@ -35,7 +35,7 @@ res = run_simulation(tissue, laser;
     use_gpu = false,      # Run the time loop on an NVIDIA GPU (needs CUDA); worth it for finer or larger grids
 )
 
-E = 4 * laser.fluence * sum(beam(x, y) for x in res.x, y in res.y) * dx^2  # the domain holds a quarter of the beam
+E = laser.fluence * sum(beam(x, y) for x in -1e-3:dx:1e-3, y in -1e-3:dx:1e-3) * dx^2  # over a square that holds the beam
 println("Pulse energy:             ", round(E * 1e3, digits = 2), " mJ")
 println("Peak surface temperature: ", round(res.T_peak[1], digits = 1), " °C")
 println("Coagulation depth:        ", round(coagulation_depth(res) * 1e6, digits = 1), " µm on the axis, ",

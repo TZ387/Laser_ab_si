@@ -83,6 +83,16 @@ end
         @test res.frames[3].coagulation_depth == depth
     end
 
+    @testset "Mirror planes" begin
+        # An insulated side is a mirror plane: a quarter of a symmetric beam gives the same result as all of it
+        kw = (beam = gaussian(20e-6), dx = 5e-6, t_end = 400e-6, dt = 1e-6, depth = 50e-6, dz = 0.5e-6)
+        laser = Laser(fluence = 0.6e4, duration = 300e-6)  # through boiling
+        quarter = run_simulation(skin, laser; x = (0, 60e-6), y = (0, 60e-6), kw...)
+        whole = run_simulation(skin, laser; x = (-60e-6, 60e-6), y = (-60e-6, 60e-6), kw...)
+        @test whole.T[13:24, 13:24, :] ≈ quarter.T rtol = 1e-12
+        @test whole.Omega[13:24, 13:24, :] ≈ quarter.Omega rtol = 1e-12
+    end
+
     @testset "Energy conservation of a pulse train" begin
         F, depth = 500.0, 200e-6
         laser = Laser(fluence = F, duration = 300e-6, n_pulses = 3, rep_rate = 1e3)
