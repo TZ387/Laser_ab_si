@@ -53,7 +53,7 @@ julia --project=. Examples/Example1_single_pulse.jl       # run an example
 - The tests compare the code with exact references (the analytic heat-diffusion solution, energy conservation, the equation of state), not with the paper's figures, which are partly wrong. Keep it that way when adding tests.
 - The tests do not run the examples. After a change to the public API or to an example, run the affected examples.
 - The first load precompiles GLMakie and CUDA and can take several minutes.
-- The examples open GLMakie windows, so they need a display; each runs in a few seconds. To run one without windows, call `GLMakie.activate!(visible = false)` before `include`-ing it.
+- The examples open GLMakie windows, so they need a display; each runs in a few seconds on the CPU, the 3D ones (Examples 5 and 6) in about 10 s. To run one without windows, call `GLMakie.activate!(visible = false)` before `include`-ing it.
 
 ## Things to know before changing the code
 
