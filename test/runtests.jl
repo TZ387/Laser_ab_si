@@ -17,6 +17,15 @@ function analytic_rise(z, t; I0, mu, k, D)
     return I0 / k * (2s * ierfc - exp(-mu * z) / mu + exp(-x^2) * (erfcx(mu * s - x) + erfcx(mu * s + x)) / (2mu))
 end
 
+# Temperature rise at time t after an instantaneous pulse of peak fluence F with a Gaussian profile of 1/e² radius w,
+# in the same medium: the lateral spreading of the Gaussian times the 1D solution in depth
+function analytic_pulse(r, z, t; F, w, mu, k, D)
+    s = sqrt(D * t)
+    x = z / (2s)
+    w2 = w^2 + 8D * t
+    return F * D / k * w^2 / w2 * exp(-2r^2 / w2) * mu / 2 * exp(-x^2) * (erfcx(mu * s - x) + erfcx(mu * s + x))
+end
+
 @testset "LaserAblation" begin
     @testset "Equation of state" begin
         @test cavity_state(skin, skin.T0) == (p = skin.p0, v = 1.0, x = 0.0)
@@ -49,7 +58,21 @@ end
         for (j, t) in enumerate(times)
             exact = [36 + analytic_rise(z, t; I0 = F / τ, mu = skin.mu, k = skin.k, D) -
                      analytic_rise(z, t - τ; I0 = F / τ, mu = skin.mu, k = skin.k, D) for z in res.z]
-            @test maximum(abs.(res.T_snapshot[:, j] .- exact)) < 2e-3 * (maximum(exact) - 36)
+            @test maximum(abs.(res.T_snapshot[1, 1, :, j] .- exact)) < 2e-3 * (maximum(exact) - 36)
+        end
+    end
+
+    @testset "Heat diffusion from a Gaussian beam" begin
+        # A pulse delivered in the first time step, on a quarter of the beam; the sides are mirror planes
+        F, w, dt = 500.0, 10e-6, 0.2e-6
+        D = skin.k / (skin.rho * c_liquid)
+        times = [50e-6, 100e-6]  # the peak has dropped by 31 % and 47 % through lateral diffusion
+        res = run_simulation(skin, [F / dt]; beam = (x, y) -> exp(-2(x^2 + y^2) / w^2), x = (0, 30e-6), y = (0, 30e-6),
+                             dx = 1e-6, t_end = 100e-6, dt, depth = 30e-6, dz = 0.25e-6, snapshots = times)
+        for (j, t) in enumerate(times)
+            exact = [36 + analytic_pulse(hypot(x, y), z, t - dt; F, w, mu = skin.mu, k = skin.k, D)
+                     for x in res.x, y in res.y, z in res.z]  # the pulse ends after the first step
+            @test maximum(abs.(res.T_snapshot[:, :, :, j] .- exact)) < 2e-3 * (maximum(exact) - 36)
         end
     end
 
@@ -59,6 +82,13 @@ end
         res = run_simulation(skin, laser; t_end = 2.5e-3, dt = 0.7e-6, depth, dz = 0.5e-6)  # dt does not divide the pulse
         stored = sum(skin.rho * c_liquid .* (res.T .- 36)) * 0.5e-6
         @test stored ≈ 3F * (1 - exp(-skin.mu * depth)) rtol = 1e-8
+
+        # A Gaussian beam on a quarter domain that holds all of it: the energy is F π w²/8
+        w, X, dx, dz = 20e-6, 80e-6, 8e-6, 0.5e-6
+        res = run_simulation(skin, Laser(fluence = F, duration = 300e-6); beam = (x, y) -> exp(-2(x^2 + y^2) / w^2),
+                             x = (0, X), y = (0, X), dx, t_end = 0.5e-3, dt = 0.7e-6, depth = 100e-6, dz)
+        stored = sum(skin.rho * c_liquid .* (res.T .- 36)) * dx^2 * dz
+        @test stored ≈ F * π * w^2 / 8 * erf(sqrt(2) * X / w)^2 * (1 - exp(-skin.mu * 100e-6)) rtol = 1e-8
     end
 
     @testset "Local equation of state without conduction (paper Fig. 3)" begin
@@ -102,9 +132,10 @@ end
 
     @testset "GPU matches the CPU" begin
         if CUDA.functional()
-            # Through boiling up to the onset of ablation, with probes and snapshots
-            laser = Laser(fluence = 0.6e4, duration = 300e-6, n_pulses = 3, rep_rate = 1e3)
-            kw = (t_end = 4e-3, dt = 1e-6, depth = 200e-6, dz = 0.5e-6, probes = [0, 5e-6], snapshots = [1e-3])
+            # A Gaussian beam through boiling up to the onset of ablation, with probes and snapshots
+            laser = Laser(fluence = 1e4, duration = 300e-6)
+            kw = (beam = (x, y) -> exp(-2(x^2 + y^2) / 30e-6^2), x = (0, 60e-6), y = (0, 60e-6), dx = 5e-6, t_end = 1e-3,
+                  dt = 1e-6, depth = 100e-6, dz = 0.5e-6, probes = [0, (20e-6, 10e-6, 5e-6)], snapshots = [100e-6])
             gpu, cpu = run_simulation(skin, laser; kw..., use_gpu = true), run_simulation(skin, laser; kw...)
             @test gpu.t_ablation == cpu.t_ablation !== nothing
             for f in (:T_probe, :T_snapshot, :T_peak, :T, :Omega)

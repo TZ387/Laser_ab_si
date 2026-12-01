@@ -37,62 +37,95 @@ function delivered_fluence(l::Laser, n, dt)
 end
 
 struct SimulationResult
-    z          :: Vector{Float64}          # Cell centres [m]
-    t          :: Vector{Float64}          # Times of the probe samples [s]
-    probes     :: Vector{Float64}          # Probe depths [m]
-    T_probe    :: Matrix{Float64}          # Temperature at the probes [°C], (length(t), length(probes))
-    t_snapshot :: Vector{Float64}          # Times of the snapshots [s]
-    T_snapshot :: Matrix{Float64}          # Temperature profiles [°C], (length(z), length(t_snapshot))
-    T_peak     :: Vector{Float64}          # Peak temperature of each cell [°C]
-    T          :: Vector{Float64}          # Final temperature [°C]
-    Omega      :: Vector{Float64}          # Arrhenius damage integral, eq. (10), at the end
-    t_ablation :: Union{Float64, Nothing}  # Onset of ablation (p ≥ σc), where the simulation stops
+    x          :: Vector{Float64}             # Lateral cell centres [m]
+    y          :: Vector{Float64}
+    z          :: Vector{Float64}             # Depths of the cell centres [m]
+    t          :: Vector{Float64}             # Times of the probe samples [s]
+    probes     :: Vector{NTuple{3, Float64}}  # Probe positions (x, y, z) [m]
+    T_probe    :: Matrix{Float64}             # Temperature at the probes [°C], (length(t), length(probes))
+    t_snapshot :: Vector{Float64}             # Times of the snapshots [s]
+    T_snapshot :: Array{Float64, 4}           # Temperature fields [°C], (length(x), length(y), length(z), length(t_snapshot))
+    T_peak     :: Array{Float64, 3}           # Peak temperature of each cell [°C]
+    T          :: Array{Float64, 3}           # Final temperature [°C]
+    Omega      :: Array{Float64, 3}           # Arrhenius damage integral, eq. (10), at the end
+    t_ablation :: Union{Float64, Nothing}     # Onset of ablation (p ≥ σc), where the simulation stops
 end
 
-# Temperature of cell i after one explicit time step: absorbed laser energy and conduction, converted to a
+# Temperature of cell I after one explicit time step: absorbed laser energy and conduction, converted to a
 # temperature rise with eq. (8). Broadcast over the cell indices, so the same code runs on the CPU and the GPU.
-Base.@propagate_inbounds function stepped_temperature(T, i, m::Tissue, F, absorbed, g)
-    N = length(T)
-    T_up = T[max(i - 1, 1)]                       # insulated surface: ghost point equal to the surface cell
-    T_down = i < N ? T[i + 1] : 2T[N] - T[N - 1]  # bottom: thermal gradient extrapolated into the depth
-    ΔQ = F * absorbed[i] + g * (T_up - 2T[i] + T_down)  # [J/m³]
-    return T[i] + ΔQ / (m.rho * effective_heat_capacity(m, T[i]))
+# Ghost cells equal to the edge cell make the sides and the surface insulated; at the bottom the thermal
+# gradient is extrapolated into the depth.
+Base.@propagate_inbounds function stepped_temperature(T, I, m::Tissue, F, profile, absorbed, g_xy, g_z)
+    nx, ny, nz = size(T)
+    i, j, k = Tuple(I)
+    Ti = T[I]
+    T_down = k < nz ? T[i, j, k + 1] : 2Ti - T[i, j, nz - 1]
+    ΔQ = F * profile[i, j] * absorbed[k] +                                   # [J/m³]
+         g_xy * ((T[max(i - 1, 1), j, k] - 2Ti + T[min(i + 1, nx), j, k]) +
+                 (T[i, max(j - 1, 1), k] - 2Ti + T[i, min(j + 1, ny), k])) +
+         g_z * (T[i, j, max(k - 1, 1)] - 2Ti + T_down)
+    return Ti + ΔQ / (m.rho * effective_heat_capacity(m, Ti))
 end
+
+# Lateral cell centres and the offsets of the 8 points per cell over which the beam profile is averaged. A position
+# instead of a range (a, b) gives a single column without lateral conduction, with the profile taken at that point.
+lateral_cells(x::Real, _) = [float(x)], [0.0]
+lateral_cells((a, b)::Tuple, d) = a .+ ((1:round(Int, (b - a) / d)) .- 0.5) .* d, ((1:8) .- 4.5) ./ 8 .* d
+
+# Cell indices and weights for linear interpolation between the cell centres c, constant beyond the outer ones
+function interpolation(c, p)
+    n = length(c)
+    n == 1 && return ((1, 1.0), (1, 0.0))
+    i = clamp(searchsortedlast(c, p), 1, n - 1)
+    w = clamp((p - c[i]) / (c[i + 1] - c[i]), 0.0, 1.0)
+    return ((i, 1 - w), (i + 1, w))
+end
+
+nearest(c, p) = argmin(abs.(c .- p))
 
 """
-    run_simulation(tissue, laser; t_end, dt, depth, dz, T_initial = 36.0,
-                   probes = [], snapshots = [], record_every = 1, use_gpu = false)
+    run_simulation(tissue, laser; t_end, dt, depth, dz, beam = (x, y) -> 1.0, x = 0.0, y = 0.0, dx = Inf,
+                   T_initial = 36.0, probes = [], snapshots = [], record_every = 1, use_gpu = false)
 
-Simulate the 1D temperature field from `t = 0` to `t_end` [s] with time step `dt` [s] on cells of
-size `dz` [m] down to `depth` [m]. `laser` is the intensity entering the tissue: a `Laser`, a
-function `I(t)` [W/m²] of the time [s], or a vector whose element `n` is the intensity [W/m²] from
-`(n - 1)dt` to `n dt`, zero after its end. The simulation stops at the onset of ablation. The
-temperature at the `probes` depths [m] is recorded every `record_every` steps, and the whole profile
-at the `snapshots` times [s]. With `use_gpu = true` the time loop runs on an NVIDIA GPU with CUDA.jl;
-the results are ordinary arrays either way.
+Simulate the temperature field from `t = 0` to `t_end` [s] with time step `dt` [s] on cells of size
+`dz` [m] down to `depth` [m]. `laser` is the intensity entering the tissue at the peak of the beam: a
+`Laser`, a function `I(t)` [W/m²] of the time [s], or a vector whose element `n` is the intensity
+[W/m²] from `(n - 1)dt` to `n dt`, zero after its end. `beam(x, y)` is the lateral profile, the local
+intensity relative to the peak at the position `x`, `y` [m]. The domain spans the ranges `x` and `y`,
+given as `(min, max)` [m], in cells of size `dx` [m]; its sides are insulated, so a domain that starts
+at a symmetry plane of the beam needs only one half or quarter of the beam. A single position instead
+of a range gives one column at that position, the 1D model. The simulation stops at the onset of
+ablation. The temperature at the `probes`, given as depths [m] on the beam axis or as points
+`(x, y, z)` [m], is recorded every `record_every` steps, and the whole field at the `snapshots` times
+[s]. With `use_gpu = true` the time loop runs on an NVIDIA GPU with CUDA.jl; the results are ordinary
+arrays either way.
 """
 function run_simulation(m::Tissue, l; use_gpu = false, kwargs...)
     use_gpu && !CUDA.functional() && error("use_gpu = true, but CUDA.jl found no usable NVIDIA GPU")
     return run_simulation(m, l, use_gpu ? CuArray : Array; kwargs...)  # the array type as an argument keeps the loop type-stable
 end
 
-function run_simulation(m::Tissue, l, ::Type{A}; t_end, dt, depth, dz, T_initial = 36.0,
-                        probes = Float64[], snapshots = Float64[], record_every = 1) where {A}
-    dt_max = m.rho * (m.w * m.cw + (1 - m.w) * m.cs) * dz^2 / (2 * m.k)  # eq. (13)
+function run_simulation(m::Tissue, l, ::Type{A}; t_end, dt, depth, dz, beam = (x, y) -> 1.0, x = 0.0, y = 0.0,
+                        dx = Inf, T_initial = 36.0, probes = Float64[], snapshots = Float64[], record_every = 1) where {A}
+    dt_max = m.rho * (m.w * m.cw + (1 - m.w) * m.cs) / (2 * m.k * (2 / dx^2 + 1 / dz^2))  # eq. (13) in 3D
     dt <= dt_max || error("dt = $dt s is above the stability limit of $dt_max s")
 
+    (xc, ox), (yc, oy) = lateral_cells(x, dx), lateral_cells(y, dx)
     N = round(Int, depth / dz)
     z = ((1:N) .- 0.5) .* dz
+    profile = A([sum(beam(xi + u, yj + v) for u in ox, v in oy) / (length(ox) * length(oy)) for xi in xc, yj in yc])
     absorbed = A([(exp(-m.mu * (i - 1) * dz) - exp(-m.mu * i * dz)) / dz for i in 1:N])  # Beer's law per unit fluence [1/m]
-    g = m.k * dt / dz^2
+    g_xy, g_z = m.k * dt / dx^2, m.k * dt / dz^2
     T_abl = ablation_temperature(m) + T_K
     Ea_R = m.Ea / R_gas
-    probes = collect(Float64, probes)
-    probe_i = [clamp(floor(Int, d / dz + 0.5), 1, N - 1) for d in probes]  # linear interpolation between cell centres
-    probe_w = A([clamp((d - z[i]) / dz, 0.0, 1.0) for (d, i) in zip(probes, probe_i)])
+    probes = [p isa Real ? (0.0, 0.0, float(p)) : float.(Tuple(p)) for p in probes]
+    L = LinearIndices((length(xc), length(yc), N))  # trilinear interpolation between the 8 surrounding cell centres
+    stencils = [(interpolation(xc, p[1]), interpolation(yc, p[2]), interpolation(z, p[3])) for p in probes]
+    probe_i = [L[sx[a][1], sy[b][1], sz[c][1]] for a in 1:2, b in 1:2, c in 1:2, (sx, sy, sz) in stencils]
+    probe_w = A([sx[a][2] * sy[b][2] * sz[c][2] for a in 1:2, b in 1:2, c in 1:2, (sx, sy, sz) in stencils])
     snap_steps = sort(round.(Int, snapshots ./ dt))
 
-    T = A(fill(T_initial + T_K, N))
+    T = A(fill(T_initial + T_K, length(xc), length(yc), N))
     T_new = similar(T)
     T_peak = copy(T)
     Omega = zero(T)
@@ -105,7 +138,7 @@ function run_simulation(m::Tissue, l, ::Type{A}; t_end, dt, depth, dz, T_initial
         ablating = maximum(T) >= T_abl
         if n % record_every == 0 || n == nsteps || ablating
             push!(t_rec, t)
-            append!(T_rec, Array(@. (1 - probe_w) * T[probe_i] + probe_w * T[probe_i + 1] - T_K))
+            append!(T_rec, Array(vec(sum(probe_w .* T[probe_i], dims = (1, 2, 3)))) .- T_K)
         end
         while js <= length(snap_steps) && snap_steps[js] <= n
             push!(t_snap, t)
@@ -119,25 +152,25 @@ function run_simulation(m::Tissue, l, ::Type{A}; t_end, dt, depth, dz, T_initial
         n == nsteps && break
 
         F = delivered_fluence(l, n, dt)::Float64  # keeps the step type-stable when an intensity function is not
-        T_new .= stepped_temperature.(Ref(T), eachindex(T), Ref(m), F, Ref(absorbed), g)
+        T_new .= stepped_temperature.(Ref(T), CartesianIndices(T), Ref(m), F, Ref(profile), Ref(absorbed), g_xy, g_z)
         T, T_new = T_new, T
         Omega .+= m.A .* exp.(-Ea_R ./ T) .* dt
         T_peak .= max.(T_peak, T)
     end
 
-    return SimulationResult(z, t_rec, probes, permutedims(reshape(T_rec, length(probes), length(t_rec))),
-                            t_snap, reshape(T_snap, N, length(t_snap)), Array(T_peak) .- T_K, Array(T) .- T_K,
-                            Array(Omega), t_ablation)
+    return SimulationResult(xc, yc, z, t_rec, probes, permutedims(reshape(T_rec, length(probes), length(t_rec))),
+                            t_snap, reshape(T_snap, size(T)..., length(t_snap)), Array(T_peak) .- T_K,
+                            Array(T) .- T_K, Array(Omega), t_ablation)
 end
 
 """
     ablation_threshold(tissue, laser; tol = 1.0, t_end, kwargs...)
 
-Lowest fluence [J/m²] at which ablation starts before `t_end`, found by bisection to within `tol`
-[J/m²]. Only the temporal shape of `laser` counts, not its level. For a `Laser` the result is the
-fluence of one pulse, otherwise the fluence delivered up to `t_end`. `t_end` defaults to the end of
-the last pulse or of the intensity vector, and must be given for an intensity function. `kwargs` go
-to `run_simulation`.
+Lowest peak fluence [J/m²] at which ablation starts before `t_end`, found by bisection to within
+`tol` [J/m²]. Only the temporal shape of `laser` counts, not its level. For a `Laser` the result is
+the fluence of one pulse, otherwise the fluence delivered up to `t_end`. `t_end` defaults to the end
+of the last pulse or of the intensity vector, and must be given for an intensity function. `kwargs`
+go to `run_simulation`.
 """
 function ablation_threshold(m::Tissue, l; tol = 1.0, dt, t_end = irradiation_end(l, dt), kwargs...)
     ablates(F) = run_simulation(m, with_fluence(l, F, dt, t_end); t_end, dt, kwargs...).t_ablation !== nothing
@@ -159,9 +192,10 @@ function with_fluence(I, F, dt, t_end)
     return I isa AbstractVector ? s .* I : t -> s * I(t)
 end
 
-# Depth [m] at which the damage integral drops to Ω = 0.5, interpolated in log Ω; 0 when the surface is not coagulated
-function coagulation_depth(res::SimulationResult)
-    Ω, z = res.Omega, res.z
+# Depth [m] at which the damage integral drops to Ω = 0.5 in the column nearest to (x, y), by default the beam axis,
+# interpolated in log Ω; 0 when the surface is not coagulated
+function coagulation_depth(res::SimulationResult; x = 0.0, y = 0.0)
+    Ω, z = res.Omega[nearest(res.x, x), nearest(res.y, y), :], res.z
     Ω[1] < 0.5 && return 0.0
     i = findlast(>=(0.5), Ω)
     if i == length(Ω)
