@@ -192,7 +192,9 @@ res = run_simulation(tissue, laser; beam = gaussian(w),
 coagulation_depth(res; x = 0.3e-3)                     # [m], in the column nearest to x = 0.3 mm, y = 0
 ```
 
-The laser's fluence is then the peak fluence, on the beam axis. `plot_results` then also shows the peak temperature in the x–z plane through the beam axis, with the boundary of the coagulated zone. Examples 5 and 6 show a single beam and an array of microbeams.
+The laser's fluence is then the peak fluence, on the beam axis. Examples 5 and 6 show a single beam and an array of microbeams.
+
+`plot_results` shows the probe temperatures and the temperature and damage profiles on the beam axis. For a 3D run it adds the peak temperature in the x–z plane through the beam axis, with the boiled (above 100 °C) and coagulated zones and the probe positions; the delivered fluence and the coagulation depth along x and as maps over the surface; and the coagulated volume. A domain that starts at a symmetry plane of the beam is mirrored there in all plots, to show the whole beam.
 
 Instead of a `Laser`, `run_simulation` and `ablation_threshold` accept any temporal shape of the intensity [W/m²]: a function of time, such as `t -> t < 300e-6 ? 2e7 : 0.0`, or a vector whose element `n` is the intensity from `(n - 1)dt` to `n dt`, zero after its end (Example 4). For a function, `ablation_threshold` needs `t_end`, the end of the irradiation.
 

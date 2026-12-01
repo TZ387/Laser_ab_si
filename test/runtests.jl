@@ -89,6 +89,7 @@ end
                              x = (0, X), y = (0, X), dx, t_end = 0.5e-3, dt = 0.7e-6, depth = 100e-6, dz)
         stored = sum(skin.rho * c_liquid .* (res.T .- 36)) * dx^2 * dz
         @test stored ≈ F * π * w^2 / 8 * erf(sqrt(2) * X / w)^2 * (1 - exp(-skin.mu * 100e-6)) rtol = 1e-8
+        @test stored ≈ sum(res.fluence) * dx^2 * (1 - exp(-skin.mu * 100e-6)) rtol = 1e-8  # the delivered fluence
     end
 
     @testset "Local equation of state without conduction (paper Fig. 3)" begin
@@ -138,7 +139,7 @@ end
                   dt = 1e-6, depth = 100e-6, dz = 0.5e-6, probes = [0, (20e-6, 10e-6, 5e-6)], snapshots = [100e-6])
             gpu, cpu = run_simulation(skin, laser; kw..., use_gpu = true), run_simulation(skin, laser; kw...)
             @test gpu.t_ablation == cpu.t_ablation !== nothing
-            for f in (:T_probe, :T_snapshot, :T_peak, :T, :Omega)
+            for f in (:fluence, :T_probe, :T_snapshot, :T_peak, :T, :Omega)
                 @test getfield(gpu, f) ≈ getfield(cpu, f) rtol = 1e-12
             end
         else

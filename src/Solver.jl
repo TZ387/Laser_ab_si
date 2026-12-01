@@ -37,9 +37,11 @@ function delivered_fluence(l::Laser, n, dt)
 end
 
 struct SimulationResult
+    tissue     :: Tissue
     x          :: Vector{Float64}             # Lateral cell centres [m]
     y          :: Vector{Float64}
     z          :: Vector{Float64}             # Depths of the cell centres [m]
+    fluence    :: Matrix{Float64}             # Fluence delivered to each column [J/m²]
     t          :: Vector{Float64}             # Times of the probe samples [s]
     probes     :: Vector{NTuple{3, Float64}}  # Probe positions (x, y, z) [m]
     T_probe    :: Matrix{Float64}             # Temperature at the probes [°C], (length(t), length(probes))
@@ -131,6 +133,7 @@ function run_simulation(m::Tissue, l, ::Type{A}; t_end, dt, depth, dz, beam = (x
     Omega = zero(T)
     t_rec, T_rec, t_snap, T_snap = Float64[], Float64[], Float64[], Float64[]
     t_ablation = nothing
+    F_total = 0.0
     js = 1
     nsteps = round(Int, t_end / dt)
     for n in 0:nsteps
@@ -152,14 +155,16 @@ function run_simulation(m::Tissue, l, ::Type{A}; t_end, dt, depth, dz, beam = (x
         n == nsteps && break
 
         F = delivered_fluence(l, n, dt)::Float64  # keeps the step type-stable when an intensity function is not
+        F_total += F
         T_new .= stepped_temperature.(Ref(T), CartesianIndices(T), Ref(m), F, Ref(profile), Ref(absorbed), g_xy, g_z)
         T, T_new = T_new, T
         Omega .+= m.A .* exp.(-Ea_R ./ T) .* dt
         T_peak .= max.(T_peak, T)
     end
 
-    return SimulationResult(xc, yc, z, t_rec, probes, permutedims(reshape(T_rec, length(probes), length(t_rec))),
-                            t_snap, reshape(T_snap, size(T)..., length(t_snap)), Array(T_peak) .- T_K,
+    return SimulationResult(m, xc, yc, z, F_total .* Array(profile), t_rec, probes,
+                            permutedims(reshape(T_rec, length(probes), length(t_rec))), t_snap,
+                            reshape(T_snap, size(T)..., length(t_snap)), Array(T_peak) .- T_K,
                             Array(T) .- T_K, Array(Omega), t_ablation)
 end
 
@@ -195,12 +200,15 @@ end
 # Depth [m] at which the damage integral drops to Ω = 0.5 in the column nearest to (x, y), by default the beam axis,
 # interpolated in log Ω; 0 when the surface is not coagulated
 function coagulation_depth(res::SimulationResult; x = 0.0, y = 0.0)
-    Ω, z = res.Omega[nearest(res.x, x), nearest(res.y, y), :], res.z
+    Ω = res.Omega[nearest(res.x, x), nearest(res.y, y), :]
+    Ω[end] >= 0.5 && @warn "The whole domain is coagulated; increase the depth"
+    return coagulation_depth(Ω, res.z)
+end
+
+# The same for a column with damage integral Ω at the depths z, the bottom when it is coagulated throughout
+function coagulation_depth(Ω::AbstractVector, z)
     Ω[1] < 0.5 && return 0.0
     i = findlast(>=(0.5), Ω)
-    if i == length(Ω)
-        @warn "The whole domain is coagulated; increase the depth"
-        return z[end]
-    end
+    i == length(Ω) && return z[end]
     return z[i] + (z[i + 1] - z[i]) * log(Ω[i] / 0.5) / log(Ω[i] / Ω[i + 1])
 end
