@@ -13,7 +13,7 @@ Instructions for AI coding agents working in this repository.
 - `src/Cavity.jl` — equation of state of the water-filled cavity: saturation pressure, relative volume, effective heat capacity, `cavity_state`, `ablation_temperature`.
 - `src/Beam.jl` — lateral beam profiles (`gaussian`, `super_gaussian`, `flat_top`, `rectangle`), functions of the position relative to the beam axis.
 - `src/Solver.jl` — `Laser`, the fluence delivered per time step by a `Laser` or an intensity function or vector (`delivered_fluence`), `SimulationResult`, the explicit time stepping on the CPU or a CUDA GPU (`stepped_temperature`, `run_simulation`), `ablation_threshold`, `coagulation_depth`.
-- `src/Plotting.jl` — `plot_results` and the time-lapse (`plot_timelapse`, and the live view of `run_simulation`), with GLMakie.
+- `src/Plotting.jl` — `plot_results`, the time-lapse (`plot_timelapse`, and the live view of `run_simulation`) and `plot_slices`, with GLMakie.
 - `Examples/` — runnable scripts for end users (see below).
 - `test/` — test suite, entry point `runtests.jl`. `test/Project.toml` is part of a Pkg workspace and shares the root `Manifest.toml`.
 

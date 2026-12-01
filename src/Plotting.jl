@@ -195,3 +195,29 @@ function plot_timelapse(res::SimulationResult; file = nothing, framerate = 20)
     file === nothing || record(k -> set_close_to!(slider, k), fig, file, eachindex(res.frames); framerate)
     return fig
 end
+
+"""
+    plot_slices(res, data = res.T_peak; label = "Peak temperature (°C)")
+
+Three orthogonal slices through a field of `res` given by `data`, such as `res.T_peak`, `res.T`,
+`res.T_snapshot[:, :, :, k]` or the fractional damage `1 .- exp.(-res.Omega)`, with sliders to move them. The depth is
+stretched relative to x and y, and domains that start at a symmetry plane are mirrored there.
+"""
+function plot_slices(res::SimulationResult, data = res.T_peak; label = "Peak temperature (°C)")
+    x, y, z = unfold(res.x) .* 1e6, unfold(res.y) .* 1e6, res.z .* 1e6
+    values = unfold(unfold(data, res.x, 1), res.y, 2)
+    fig = Figure(size = (900, 850))
+    ax = Axis3(fig[1, 1], xlabel = "x (µm)", ylabel = "y (µm)", zlabel = "Depth (µm)", zreversed = true,
+               viewmode = :fit)  # :fit keeps the axis labels within the figure
+    plt = volumeslices!(ax, x, y, z, values, colorrange = extrema(values))
+    Colorbar(fig[1, 2], limits = extrema(values), label = label)
+    format(c) = i -> "$(round(c[i], digits = 1)) µm"
+    sliders = SliderGrid(fig[2, 1:2],
+                         (label = "x", range = eachindex(x), format = format(x), startvalue = nearest(x, 0)),
+                         (label = "y", range = eachindex(y), format = format(y), startvalue = nearest(y, 0)),
+                         (label = "Depth", range = eachindex(z), format = format(z), startvalue = length(z))).sliders
+    for (slider, index) in zip(sliders, (:yz_index, :xz_index, :xy_index))
+        on(i -> plt[index] = i, slider.value; update = true)
+    end
+    return fig
+end

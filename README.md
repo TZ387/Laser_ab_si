@@ -161,7 +161,7 @@ With both parts together, the loop does the following at each time $t = n\Delta 
 | [src/Cavity.jl](src/Cavity.jl) | Equation of state of the cavity, `cavity_state`, `ablation_temperature` |
 | [src/Beam.jl](src/Beam.jl) | Lateral beam profiles: `gaussian`, `super_gaussian`, `flat_top`, `rectangle` |
 | [src/Solver.jl](src/Solver.jl) | `Laser` pulse train or any intensity $I_0(t)$, `run_simulation` on a 3D grid (CPU or GPU), `ablation_threshold`, `coagulation_depth` |
-| [src/Plotting.jl](src/Plotting.jl) | `plot_results`, `plot_timelapse` (GLMakie) |
+| [src/Plotting.jl](src/Plotting.jl) | `plot_results`, `plot_timelapse`, `plot_slices` (GLMakie) |
 | [Examples/](Examples) | Runnable scripts for single pulses, ablation thresholds, pulse trains, other pulse shapes, beams of finite size and arrays of microbeams |
 | [test/runtests.jl](test/runtests.jl) | Tests |
 
@@ -194,7 +194,7 @@ coagulation_depth(res; x = 0.3e-3)                     # [m], in the column near
 
 The laser's fluence is then the peak fluence, on the beam axis. Examples 5 and 6 show a single beam and an array of microbeams.
 
-`plot_results` shows the probe temperatures and the temperature and damage profiles on the beam axis. For a 3D run it adds the peak temperature in the x–z plane through the beam axis, with the boiled (above 100 °C) and coagulated zones and the probe positions; the delivered fluence and the coagulation depth along x and as maps over the surface; and the coagulated volume. A domain that starts at a symmetry plane of the beam is mirrored there in all plots, to show the whole beam. With `frames = 100`, `run_simulation` also records a time-lapse of the temperature and the boiling and coagulated zones in the x–z plane and of the surface temperature, which `plot_timelapse(res)` replays with a slider and a play button, and `plot_timelapse(res; file = "timelapse.mp4")` also saves as a video. With `live = true` the time-lapse is shown during the run.
+`plot_results` shows the probe temperatures and the temperature and damage profiles on the beam axis. For a 3D run it adds the peak temperature in the x–z plane through the beam axis, with the boiled (above 100 °C) and coagulated zones and the probe positions; the delivered fluence and the coagulation depth along x and as maps over the surface; and the coagulated volume. A domain that starts at a symmetry plane of the beam is mirrored there in all plots, to show the whole beam. With `frames = 100`, `run_simulation` also records a time-lapse of the temperature and the boiling and coagulated zones in the x–z plane and of the surface temperature, which `plot_timelapse(res)` replays with a slider and a play button, and `plot_timelapse(res; file = "timelapse.mp4")` also saves as a video. With `live = true` the time-lapse is shown during the run. `plot_slices(res, data)` shows three orthogonal slices through a 3D field, by default the peak temperature, or e.g. the fractional damage `1 .- exp.(-res.Omega)`, with sliders to move them.
 
 Instead of a `Laser`, `run_simulation` and `ablation_threshold` accept any temporal shape of the intensity [W/m²]: a function of time, such as `t -> t < 300e-6 ? 2e7 : 0.0`, or a vector whose element `n` is the intensity from `(n - 1)dt` to `n dt`, zero after its end (Example 4). For a function, `ablation_threshold` needs `t_end`, the end of the irradiation.
 
