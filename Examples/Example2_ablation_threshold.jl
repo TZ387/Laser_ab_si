@@ -4,7 +4,7 @@ using GLMakie
 
 tissue = Tissue()  # human skin, paper Table 1
 durations = [50, 100, 200, 300, 400, 600, 800, 1000, 1200] .* 1e-6  # Pulse durations [s]
-grid = (dt = 1e-6, depth = 200e-6, dz = 0.5e-6)                     # Time step [s], domain depth [m], cell size [m]
+grid = (dt = 1e-6, Lz = 200e-6, nz = 400)    # Time step [s], depth of the domain [m], number of cells in depth
 use_gpu = false                                                      # Run the time loop on an NVIDIA GPU (needs CUDA)
 
 F_th = zeros(length(durations))

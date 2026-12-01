@@ -14,8 +14,8 @@ laser = intensity                                                     # as a fun
 res = run_simulation(tissue, laser;
     t_end = τ + 5e-3,     # End of the simulation [s]: 5 ms after the pulse
     dt,                   # Time step [s], set above
-    depth = 200e-6,       # Depth of the domain [m]
-    dz = 0.5e-6,          # Cell size [m]
+    Lz = 200e-6,          # Depth of the domain [m]
+    nz = 400,             # Number of cells in depth (0.5 µm each)
     T_initial = 36.0,     # Initial temperature [°C]
     probes = [0, 10e-6, 20e-6, 30e-6],               # Depths of the temperature probes [m]
     snapshots = [150e-6, 300e-6, 600e-6, 1200e-6],   # Times of the temperature profiles [s]
@@ -27,7 +27,7 @@ println("Coagulation depth:        ", round(coagulation_depth(res) * 1e6, digits
 res.t_ablation === nothing || println("Ablation starts at ", round(res.t_ablation * 1e6, digits = 1), " µs")
 
 # Only the shape of the intensity counts; t_end must cover the pulse (for a vector it defaults to its end)
-F_th = ablation_threshold(tissue, laser; t_end = τ, dt, depth = 200e-6, dz = 0.5e-6)
+F_th = ablation_threshold(tissue, laser; t_end = τ, dt, Lz = 200e-6, nz = 400)
 println("Ablation threshold:       ", round(F_th / 1e4, digits = 3), " J/cm²")
 
 display(plot_results(res))

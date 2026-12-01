@@ -15,13 +15,14 @@ beam = (x, y) -> sum(spot(x - i * pitch, y - j * pitch) for i in -1:1, j in -1:1
 
 res = run_simulation(tissue, laser;
     beam,
-    x = (0, 0.4e-3),      # Lateral range of the domain [m]; starting at the axis, it holds a quarter of the array
-    y = (0, 0.4e-3),
-    dx = 10e-6,           # Lateral cell size [m]
+    Lx = 0.8e-3,          # Size of the domain [m] in x, from -Lx/2 to Lx/2 around the axis,
+    Ly = 0.8e-3,          # in y,
+    Lz = 60e-6,           # and in depth
+    nx = 80,              # Number of cells in x (10 µm each); a symmetric array is computed on half of them
+    ny = 80,              # in y
+    nz = 120,             # and in depth (0.5 µm each)
     t_end = 1.3e-3,       # End of the simulation [s]: 1 ms after the pulse
     dt = 1e-6,            # Time step [s]
-    depth = 60e-6,        # Depth of the domain [m]
-    dz = 0.5e-6,          # Cell size in depth [m]
     T_initial = 36.0,     # Initial temperature [°C]
     probes = [0, (pitch / 2, 0, 0)],   # Surface temperature on the central microbeam and between two microbeams [m]
     snapshots = [300e-6],              # Times of the temperature fields [s]
@@ -30,7 +31,7 @@ res = run_simulation(tissue, laser;
     use_gpu = false,      # Run the time loop on an NVIDIA GPU (needs CUDA); worth it for finer or larger grids
 )
 
-println("Peak surface temperature: ", round(res.T_peak[1], digits = 1), " °C")
+println("Peak temperature:         ", round(maximum(res.T_peak), digits = 1), " °C")
 println("Coagulation depth:        ", round(coagulation_depth(res) * 1e6, digits = 1), " µm under a microbeam, ",
         round(coagulation_depth(res; x = pitch / 2) * 1e6, digits = 1), " µm between two")
 res.t_ablation === nothing || println("Ablation starts at ", round(res.t_ablation * 1e6, digits = 1), " µs")

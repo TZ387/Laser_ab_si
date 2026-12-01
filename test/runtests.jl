@@ -53,7 +53,7 @@ end
         D = skin.k / (skin.rho * c_liquid)
         times = [150e-6, 300e-6, 1e-3]
         res = run_simulation(skin, Laser(fluence = F, duration = τ);
-                             t_end = 1e-3, dt = 0.2e-6, depth = 100e-6, dz = 0.25e-6, snapshots = times)
+                             t_end = 1e-3, dt = 0.2e-6, Lz = 100e-6, nz = 400, snapshots = times)
         @test maximum(res.T_peak) < skin.T0
         for (j, t) in enumerate(times)
             exact = [36 + analytic_rise(z, t; I0 = F / τ, mu = skin.mu, k = skin.k, D) -
@@ -63,12 +63,12 @@ end
     end
 
     @testset "Heat diffusion from a Gaussian beam" begin
-        # A pulse delivered in the first time step, on a quarter of the beam; the sides are mirror planes
+        # A pulse delivered in the first time step
         F, w, dt = 500.0, 10e-6, 0.2e-6
         D = skin.k / (skin.rho * c_liquid)
         times = [50e-6, 100e-6]  # the peak has dropped by 31 % and 47 % through lateral diffusion
-        res = run_simulation(skin, [F / dt]; beam = gaussian(w), x = (0, 30e-6), y = (0, 30e-6),
-                             dx = 1e-6, t_end = 100e-6, dt, depth = 30e-6, dz = 0.25e-6, snapshots = times, frames = 3)
+        res = run_simulation(skin, [F / dt]; beam = gaussian(w), Lx = 60e-6, Ly = 60e-6, nx = 60, ny = 60,
+                             t_end = 100e-6, dt, Lz = 30e-6, nz = 120, snapshots = times, frames = 3)
         for (j, t) in enumerate(times)
             exact = [36 + analytic_pulse(hypot(x, y), z, t - dt; F, w, mu = skin.mu, k = skin.k, D)
                      for x in res.x, y in res.y, z in res.z]  # the pulse ends after the first step
@@ -83,43 +83,49 @@ end
         @test res.frames[3].coagulation_depth == depth
     end
 
-    @testset "Mirror planes" begin
-        # An insulated side is a mirror plane: a quarter of a symmetric beam gives the same result as all of it
-        kw = (beam = gaussian(20e-6), dx = 5e-6, t_end = 400e-6, dt = 1e-6, depth = 50e-6, dz = 0.5e-6)
+    @testset "Symmetric beams" begin
+        # A beam symmetric about x = 0 and y = 0 is simulated on a quarter of the box, mirrored back exactly. Breaking
+        # the symmetry by 1e-9 makes the code simulate all of the box, which must give the same result.
+        kw = (Lx = 120e-6, Ly = 120e-6, nx = 24, ny = 24, t_end = 400e-6, dt = 1e-6, Lz = 50e-6, nz = 100,
+              probes = [(10e-6, 5e-6, 2e-6), (-10e-6, -5e-6, 2e-6)])
         laser = Laser(fluence = 0.6e4, duration = 300e-6)  # through boiling
-        quarter = run_simulation(skin, laser; x = (0, 60e-6), y = (0, 60e-6), kw...)
-        whole = run_simulation(skin, laser; x = (-60e-6, 60e-6), y = (-60e-6, 60e-6), kw...)
-        @test whole.T[13:24, 13:24, :] ≈ quarter.T rtol = 1e-12
-        @test whole.Omega[13:24, 13:24, :] ≈ quarter.Omega rtol = 1e-12
+        symmetric = run_simulation(skin, laser; beam = gaussian(20e-6), kw...)
+        whole = run_simulation(skin, laser; beam = (x, y) -> (1 + 1e-9 * (x > 0)) * gaussian(20e-6)(x, y), kw...)
+        @test symmetric.T == reverse(symmetric.T, dims = 1) == reverse(symmetric.T, dims = 2)
+        @test symmetric.T_probe[:, 1] == symmetric.T_probe[:, 2]
+        @test whole.T ≈ symmetric.T rtol = 1e-8
+        @test whole.Omega ≈ symmetric.Omega rtol = 1e-6
+        @test whole.T_probe ≈ symmetric.T_probe rtol = 1e-8
     end
 
     @testset "Energy conservation of a pulse train" begin
         F, depth = 500.0, 200e-6
         laser = Laser(fluence = F, duration = 300e-6, n_pulses = 3, rep_rate = 1e3)
-        res = run_simulation(skin, laser; t_end = 2.5e-3, dt = 0.7e-6, depth, dz = 0.5e-6)  # dt does not divide the pulse
+        res = run_simulation(skin, laser; t_end = 2.5e-3, dt = 0.7e-6, Lz = depth, nz = 400)  # dt does not divide the pulse
         stored = sum(skin.rho * c_liquid .* (res.T .- 36)) * 0.5e-6
         @test stored ≈ 3F * (1 - exp(-skin.mu * depth)) rtol = 1e-8
 
-        # A Gaussian beam on a quarter domain that holds all of it: the energy is F π w²/8
-        w, X, dx, dz = 20e-6, 80e-6, 8e-6, 0.5e-6
+        # A Gaussian beam in a box of 2X × 2X that holds all of it: the energy is F π w²/2
+        w, X, n, dz = 20e-6, 80e-6, 20, 0.5e-6
         res = run_simulation(skin, Laser(fluence = F, duration = 300e-6); beam = gaussian(w),
-                             x = (0, X), y = (0, X), dx, t_end = 0.5e-3, dt = 0.7e-6, depth = 100e-6, dz)
+                             Lx = 2X, Ly = 2X, nx = n, ny = n, t_end = 0.5e-3, dt = 0.7e-6, Lz = 100e-6, nz = 200)
+        dx = 2X / n
         stored = sum(skin.rho * c_liquid .* (res.T .- 36)) * dx^2 * dz
-        @test stored ≈ F * π * w^2 / 8 * erf(sqrt(2) * X / w)^2 * (1 - exp(-skin.mu * 100e-6)) rtol = 1e-8
+        @test stored ≈ F * π * w^2 / 2 * erf(sqrt(2) * X / w)^2 * (1 - exp(-skin.mu * 100e-6)) rtol = 1e-8
         @test stored ≈ sum(res.fluence) * dx^2 * (1 - exp(-skin.mu * 100e-6)) rtol = 1e-8  # the delivered fluence
     end
 
     @testset "Local equation of state without conduction (paper Fig. 3)" begin
         # The energy density absorbed at the surface up to the onset of ablation equals ∫ ρ c_eff dT
         m, I0, dz = Tissue(k = 0.0), 1e7, 0.5e-6
-        res = run_simulation(m, Laser(fluence = I0 * 1e-3, duration = 1e-3); t_end = 1e-3, dt = 0.05e-6, depth = 5e-6, dz)
+        res = run_simulation(m, Laser(fluence = I0 * 1e-3, duration = 1e-3); t_end = 1e-3, dt = 0.05e-6, Lz = 5e-6, nz = 10)
         absorbed = I0 * (1 - exp(-m.mu * dz)) / dz * res.t_ablation
         Ts = range(36 + T_K, ablation_temperature(m) + T_K, length = 1_000_001)
         @test absorbed ≈ sum(m.rho * effective_heat_capacity(m, T) for T in Ts) * step(Ts) rtol = 1e-3
     end
 
     @testset "Ablation threshold and coagulation depth" begin
-        grid = (dt = 1e-6, depth = 100e-6, dz = 0.5e-6)
+        grid = (dt = 1e-6, Lz = 100e-6, nz = 200)
         F_th = [ablation_threshold(skin, Laser(fluence = 0, duration = τ); grid...) for τ in (100e-6, 300e-6, 900e-6)]
         @test issorted(F_th)  # paper Fig. 7
         laser(F) = Laser(fluence = F, duration = 300e-6)
@@ -135,7 +141,7 @@ end
     @testset "Intensity as a function or a vector" begin
         # A flat-top pulse given either way matches the Laser, through boiling
         F, τ = 0.6e4, 300e-6
-        grid = (dt = 1e-6, depth = 100e-6, dz = 0.5e-6)
+        grid = (dt = 1e-6, Lz = 100e-6, nz = 200)
         ref = run_simulation(skin, Laser(fluence = F, duration = τ); t_end = 1e-3, grid...)
         for laser in (t -> t < τ ? F / τ : 0.0, fill(F / τ, 300))
             res = run_simulation(skin, laser; t_end = 1e-3, grid...)
@@ -154,9 +160,8 @@ end
         if CUDA.functional()
             # A Gaussian beam through boiling up to the onset of ablation, with probes and snapshots
             laser = Laser(fluence = 1e4, duration = 300e-6)
-            kw = (beam = gaussian(30e-6), x = (0, 60e-6), y = (0, 60e-6), dx = 5e-6, t_end = 1e-3,
-                  dt = 1e-6, depth = 100e-6, dz = 0.5e-6, probes = [0, (20e-6, 10e-6, 5e-6)], snapshots = [100e-6],
-                  frames = 5)
+            kw = (beam = gaussian(30e-6), Lx = 120e-6, Ly = 120e-6, nx = 24, ny = 24, t_end = 1e-3, dt = 1e-6,
+                  Lz = 100e-6, nz = 200, probes = [0, (20e-6, -10e-6, 5e-6)], snapshots = [100e-6], frames = 5)
             gpu, cpu = run_simulation(skin, laser; kw..., use_gpu = true), run_simulation(skin, laser; kw...)
             @test gpu.t_ablation == cpu.t_ablation !== nothing
             for f in (:fluence, :T_probe, :T_snapshot, :T_peak, :T, :Omega)

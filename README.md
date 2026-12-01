@@ -38,21 +38,21 @@ Here $\rho$ is the density of the tissue and $k$ its thermal conductivity. Its s
 
 #### Grid
 
-The tissue from the surface down to `depth` is divided into $N$ = `depth`/`dz` layers of thickness $\Delta z$. Layer $\ell$ spans $(\ell - 1)\Delta z \le z \le \ell\Delta z$ and has its centre at $z_\ell = (\ell - \tfrac{1}{2})\Delta z$. The lateral ranges `x` and `y`, given as (min, max), are divided in the same way into cells of width $\Delta x$ = `dx`. A single position instead of a range gives a single column at that position, without lateral conduction. That is the 1D model, and the default: one column at $x = y = 0$. Each cell $(i, j, \ell)$ holds one temperature, the average temperature of the cell. Time advances in steps of $\Delta t$.
+As in MCmatlab, the tissue is a box of `Lx` × `Ly` × `Lz`, with $x$ from $-L_x/2$ to $L_x/2$, $y$ from $-L_y/2$ to $L_y/2$, and the depth $z$ from 0 to $L_z$. It is divided into `nx` × `ny` × `nz` cells of size $\Delta x = L_x/n_x$, $\Delta y = L_y/n_y$ and $\Delta z = L_z/n_z$. Layer $\ell$ spans $(\ell - 1)\Delta z \le z \le \ell\Delta z$ and has its centre at $z_\ell = (\ell - \tfrac{1}{2})\Delta z$; the lateral cells are arranged in the same way, symmetrically about $x = y = 0$. With a single cell across, there is no conduction in that direction. The default, `nx = ny = 1` with `Lx = Ly = 0`, is a single column on the beam axis: the 1D model. Each cell $(i, j, \ell)$ holds one temperature, the average temperature of the cell. Time advances in steps of $\Delta t$.
 
 #### Heat added to a cell in one time step
 
 The code works with energy. In each time step it computes the heat $\Delta Q$ per unit volume [J/m³] that each cell gains. There are two contributions.
 
-**Absorbed light.** The fluence delivered in the step at the peak of the beam is $F_{\rm step} = \int I_0\, dt$ over the step. For a `Laser` it is exact: $I_0$ times the time the step overlaps a pulse. For a function it is $I_0$ at the middle of the step times $\Delta t$ (midpoint rule), which is accurate when $I_0$ changes little within a step. For a vector it is element $n$ times $\Delta t$ in step $n$, from $(n-1)\Delta t$ to $n\Delta t$, and 0 after the end of the vector. Laterally, the profile is averaged over each cell with the midpoint rule on 8 × 8 points, which gives $f_{ij}$; a single column takes $f$ at its position. During the step, the light energy per unit area entering cell $(i, j, \ell)$ through its upper face is $F_{\rm step}\, f_{ij}\, e^{-\mu(\ell-1)\Delta z}$, and the energy leaving through its lower face is $F_{\rm step}\, f_{ij}\, e^{-\mu \ell \Delta z}$. The difference stays in the cell. Dividing it by the cell thickness gives the absorbed energy per unit volume:
+**Absorbed light.** The fluence delivered in the step at the peak of the beam is $F_{\rm step} = \int I_0\, dt$ over the step. For a `Laser` it is exact: $I_0$ times the time the step overlaps a pulse. For a function it is $I_0$ at the middle of the step times $\Delta t$ (midpoint rule), which is accurate when $I_0$ changes little within a step. For a vector it is element $n$ times $\Delta t$ in step $n$, from $(n-1)\Delta t$ to $n\Delta t$, and 0 after the end of the vector. Laterally, the profile is averaged over each cell with the midpoint rule on 8 × 8 points, which gives $f_{ij}$; a cell of zero width, as in the default column, takes $f$ at its centre. During the step, the light energy per unit area entering cell $(i, j, \ell)$ through its upper face is $F_{\rm step}\, f_{ij}\, e^{-\mu(\ell-1)\Delta z}$, and the energy leaving through its lower face is $F_{\rm step}\, f_{ij}\, e^{-\mu \ell \Delta z}$. The difference stays in the cell. Dividing it by the cell thickness gives the absorbed energy per unit volume:
 
 $$\Delta Q^{\rm abs} = F_{\rm step}\, f_{ij}\, a_\ell, \qquad a_\ell = \frac{e^{-\mu (\ell-1)\Delta z} - e^{-\mu \ell \Delta z}}{\Delta z}.$$
 
 This is the source $S$ integrated exactly over the depth of the cell. As a result, each column absorbs exactly the fluence $F_{\rm step} f_{ij}$ delivered to it, however coarse the grid, and for a `Laser` also when $\Delta t$ does not divide the pulse duration. Evaluating $S$ at the cell centre instead would not do this, because $\mu\Delta z$ = 0.15 is not small at $\Delta z$ = 0.5 µm.
 
-**Conduction.** By Fourier's law, the heat flux from a cell above into the cell below is $k\,(T_{\rm above} - T)/\Delta z$ [W/m²], and likewise between lateral neighbours with $\Delta x$. Over one step, the heat flowing in through the six faces of a cell, per unit volume, is
+**Conduction.** By Fourier's law, the heat flux from a cell above into the cell below is $k\,(T_{\rm above} - T)/\Delta z$ [W/m²], and likewise between lateral neighbours with $\Delta x$ and $\Delta y$. Over one step, the heat flowing in through the six faces of a cell, per unit volume, is
 
-$$\Delta Q^{\rm cond} = \frac{k\, \Delta t}{\Delta x^2} \sum_{\text{4 lateral neighbours}} (T_{\rm nb} - T) + \frac{k\, \Delta t}{\Delta z^2}\left(T_{\rm above} - 2T + T_{\rm below}\right).$$
+$$\Delta Q^{\rm cond} = \frac{k\, \Delta t}{\Delta x^2} \sum_{\text{2 neighbours in } x} (T_{\rm nb} - T) + \frac{k\, \Delta t}{\Delta y^2} \sum_{\text{2 neighbours in } y} (T_{\rm nb} - T) + \frac{k\, \Delta t}{\Delta z^2}\left(T_{\rm above} - 2T + T_{\rm below}\right).$$
 
 The total is $\Delta Q = \Delta Q^{\rm abs} + \Delta Q^{\rm cond}$. The heat one cell loses by conduction enters its neighbour, so conduction conserves energy exactly.
 
@@ -69,12 +69,12 @@ The temperature rise of a cell is its heat input divided by its heat capacity, $
 
 The conduction term of a cell at the edge of the domain needs the temperature of a neighbour outside it. These ghost values are:
 
-- At the surface and at the sides, the ghost cell has the temperature of the edge cell, so no heat crosses the surface (insulated, as in the paper) or the sides. An insulated side acts as a mirror: a domain that starts at $x = 0$ simulates a beam that is symmetric about the plane $x = 0$ with half the cells, and with both `x` and `y` starting at 0, a quarter of the cells suffices. A beam without these symmetries, such as an off-centre or a rotated one, needs ranges that hold all of it, such as `x = (-L, L)`. The other sides should be further from the beam than the diffusion length (below), as they reflect the heat that reaches them.
+- At the surface and at the sides, the ghost cell has the temperature of the edge cell, so no heat crosses the surface (insulated, as in the paper) or the sides. An insulated side acts as a mirror. The code uses this when the beam profile, averaged over the cells, is symmetric about the plane $x = 0$ to within $10^{-12}$ of its peak and `nx` is even: it simulates only the half with $x > 0$, insulated at $x = 0$, and mirrors the results back. The same holds for $y$, so a centred round beam takes a quarter of the time, while an off-centre or rotated beam is simulated on the whole box. The sides of the box should be further from the beam than the diffusion length (below), as they reflect the heat that reaches them.
 - At the bottom, $T_{N+1} = 2T_N - T_{N-1}$ in each column: the temperature gradient is extrapolated into the depth. The heat leaving through the bottom then equals the heat entering the last cell from above, so the last cell only passes heat on and stays near the initial temperature. This approximates infinitely deep tissue only until the heat reaches the bottom, after which the bottom acts like a heat sink at the initial temperature. The domain should therefore be deeper than the diffusion length $\sqrt{4Dt}$, with $D = k/(\rho c) \approx 1.1 \times 10^{-7}$ m²/s.
 
 #### Stability
 
-The explicit scheme is stable only for $\Delta t \le \rho c / [2k\,(2/\Delta x^2 + 1/\Delta z^2)]$, the 3D form of (13), roughly the time heat needs to diffuse across one cell. A single column has no $\Delta x$ term. As $\Delta x$ is usually much larger than $\Delta z$, the limit is close to the 1D one, $\rho c\, \Delta z^2 / (2k)$: 1.1 µs for $\Delta z$ = 0.5 µm and 4.5 µs for 1 µm. `run_simulation` stops with an error if `dt` is larger.
+The explicit scheme is stable only for $\Delta t \le \rho c / [2k\,(1/\Delta x^2 + 1/\Delta y^2 + 1/\Delta z^2)]$, the 3D form of (13), roughly the time heat needs to diffuse across one cell. A direction with a single cell has no term. As $\Delta x$ and $\Delta y$ are usually much larger than $\Delta z$, the limit is close to the 1D one, $\rho c\, \Delta z^2 / (2k)$: 1.1 µs for $\Delta z$ = 0.5 µm and 4.5 µs for 1 µm. `run_simulation` stops with an error if `dt` is larger.
 
 #### Thermal damage
 
@@ -172,29 +172,29 @@ using LaserAblation
 
 tissue = Tissue()                                      # human skin; e.g. Tissue(mu = 250e3) to change a value
 laser = Laser(fluence = 0.6e4, duration = 300e-6)      # 0.6 J/cm², 300 µs; n_pulses and rep_rate for pulse trains
-res = run_simulation(tissue, laser; t_end = 5.3e-3, dt = 1e-6, depth = 200e-6, dz = 0.5e-6,
+res = run_simulation(tissue, laser; t_end = 5.3e-3, dt = 1e-6, Lz = 200e-6, nz = 400,
                      probes = [0, 10e-6, 20e-6], snapshots = [300e-6, 1e-3])
 
 coagulation_depth(res)                                 # [m]
-ablation_threshold(tissue, laser; dt = 1e-6, depth = 200e-6, dz = 0.5e-6)  # [J/m²]
+ablation_threshold(tissue, laser; dt = 1e-6, Lz = 200e-6, nz = 400)       # [J/m²]
 plot_results(res)
 ```
 
 `run_simulation` returns the probe temperatures over time, the temperature fields at the snapshot times, the peak temperature and final damage `Ω` in each cell, and the time at which ablation starts (`nothing` if it does not). The fields are arrays indexed by (x, y, z), with the cell centres in `res.x`, `res.y` and `res.z`.
 
-Without a beam profile, `run_simulation` computes one column on the axis of a uniform beam, the 1D model of the paper, as above. A lateral profile is given as `beam`, together with the lateral ranges of the domain and its cell size. It is one of `gaussian`, `super_gaussian`, `flat_top` and `rectangle`, or any function of the position relative to the beam axis with maximum 1, such as an array of microbeams:
+Without a beam profile, `run_simulation` computes one column on the axis of a uniform beam, the 1D model of the paper, as above. A lateral profile is given as `beam`, together with the lateral size of the box, `Lx` and `Ly`, and its numbers of cells, `nx` and `ny`. It is one of `gaussian`, `super_gaussian`, `flat_top` and `rectangle`, or any function of the position relative to the beam axis with maximum 1, such as an array of microbeams:
 
 ```julia
 w = 0.5e-3                                             # 1/e² radius of a Gaussian beam [m]
 res = run_simulation(tissue, laser; beam = gaussian(w),
-                     x = (0, 1e-3), y = (0, 1e-3), dx = 25e-6,              # a quarter of the beam
-                     t_end = 2.3e-3, dt = 1e-6, depth = 100e-6, dz = 0.5e-6, probes = [0, (w, 0, 0)])
+                     Lx = 2e-3, Ly = 2e-3, nx = 80, ny = 80,                # computed on a quarter, by symmetry
+                     t_end = 2.3e-3, dt = 1e-6, Lz = 100e-6, nz = 200, probes = [0, (w, 0, 0)])
 coagulation_depth(res; x = 0.3e-3)                     # [m], in the column nearest to x = 0.3 mm, y = 0
 ```
 
 The laser's fluence is then the peak fluence, on the beam axis. Examples 5 and 6 show a single beam and an array of microbeams.
 
-`plot_results` shows the probe temperatures and the temperature and damage profiles on the beam axis. For a 3D run it adds the peak temperature in three orthogonal slices, which sliders move through the domain, with the boiled (above 100 °C) and coagulated zones outlined on the vertical slices and the probe positions marked; maps of the delivered fluence and the coagulation depth; and the coagulated volume. A domain that starts at a symmetry plane of the beam is mirrored there in all plots, to show the whole beam. With `frames = 100`, `run_simulation` also records a time-lapse of the whole temperature field, which `plot_timelapse(res)` shows in the same kind of slices, with the zones that are boiling and coagulated at each time, and replays with a time slider and a play button; `plot_timelapse(res; file = "timelapse.mp4")` also saves it as a video. A frame takes 4 bytes per cell, 0.6 MB in Example 5, so large grids need fewer frames. With `live = true` the time-lapse is shown during the run. `plot_slices(res, data)` shows such slices of any 3D field, by default the peak temperature, or e.g. the fractional damage `1 .- exp.(-res.Omega)`.
+`plot_results` shows the probe temperatures and the temperature and damage profiles on the beam axis. For a 3D run it adds the peak temperature in three orthogonal slices, which sliders move through the domain, with the boiled (above 100 °C) and coagulated zones outlined on the vertical slices and the probe positions marked; maps of the delivered fluence and the coagulation depth; and the coagulated volume. With `frames = 100`, `run_simulation` also records a time-lapse of the whole temperature field, which `plot_timelapse(res)` shows in the same kind of slices, with the zones that are boiling and coagulated at each time, and replays with a time slider and a play button; `plot_timelapse(res; file = "timelapse.mp4")` also saves it as a video. A frame takes 4 bytes per cell, 0.6 MB in Example 5, so large grids need fewer frames. With `live = true` the time-lapse is shown during the run. `plot_slices(res, data)` shows such slices of any 3D field, by default the peak temperature, or e.g. the fractional damage `1 .- exp.(-res.Omega)`.
 
 Instead of a `Laser`, `run_simulation` and `ablation_threshold` accept any temporal shape of the intensity [W/m²]: a function of time, such as `t -> t < 300e-6 ? 2e7 : 0.0`, or a vector whose element `n` is the intensity from `(n - 1)dt` to `n dt`, zero after its end (Example 4). For a function, `ablation_threshold` needs `t_end`, the end of the irradiation.
 

@@ -62,22 +62,20 @@ end
 # temperature rise with eq. (8). Broadcast over the cell indices, so the same code runs on the CPU and the GPU.
 # Ghost cells equal to the edge cell make the sides and the surface insulated; at the bottom the thermal
 # gradient is extrapolated into the depth.
-Base.@propagate_inbounds function stepped_temperature(T, I, m::Tissue, F, profile, absorbed, g_xy, g_z)
+Base.@propagate_inbounds function stepped_temperature(T, I, m::Tissue, F, profile, absorbed, g_x, g_y, g_z)
     nx, ny, nz = size(T)
     i, j, k = Tuple(I)
     Ti = T[I]
     T_down = k < nz ? T[i, j, k + 1] : 2Ti - T[i, j, nz - 1]
     ΔQ = F * profile[i, j] * absorbed[k] +                                   # [J/m³]
-         g_xy * ((T[max(i - 1, 1), j, k] - 2Ti + T[min(i + 1, nx), j, k]) +
-                 (T[i, max(j - 1, 1), k] - 2Ti + T[i, min(j + 1, ny), k])) +
+         g_x * (T[max(i - 1, 1), j, k] - 2Ti + T[min(i + 1, nx), j, k]) +
+         g_y * (T[i, max(j - 1, 1), k] - 2Ti + T[i, min(j + 1, ny), k]) +
          g_z * (T[i, j, max(k - 1, 1)] - 2Ti + T_down)
     return Ti + ΔQ / (m.rho * effective_heat_capacity(m, Ti))
 end
 
-# Lateral cell centres and the offsets of the 8 points per cell over which the beam profile is averaged. A position
-# instead of a range (a, b) gives a single column without lateral conduction, with the profile taken at that point.
-lateral_cells(x::Real, _) = [float(x)], [0.0]
-lateral_cells((a, b)::Tuple, d) = a .+ ((1:round(Int, (b - a) / d)) .- 0.5) .* d, ((1:8) .- 4.5) ./ 8 .* d
+# Centres of n cells across a width L centred on 0, exactly symmetric about 0
+centres(L, n) = ((1:n) .- (n + 1) / 2) .* (L / n)
 
 # Cell indices and weights for linear interpolation between the cell centres c, constant beyond the outer ones
 function interpolation(c, p)
@@ -90,58 +88,72 @@ end
 
 nearest(c, p) = argmin(abs.(c .- p))
 
+# The array A mirrored along dimension dims and joined to it, when on
+unfold(A, dims, on) = on ? cat(reverse(A; dims), A; dims) : A
+
 """
-    run_simulation(tissue, laser; t_end, dt, depth, dz, beam = (x, y) -> 1.0, x = 0.0, y = 0.0, dx = Inf,
+    run_simulation(tissue, laser; t_end, dt, Lz, nz, Lx = 0.0, Ly = 0.0, nx = 1, ny = 1, beam = (x, y) -> 1.0,
                    T_initial = 36.0, probes = [], snapshots = [], record_every = 1, live = false,
                    frames = live ? 100 : 0, use_gpu = false)
 
-Simulate the temperature field from `t = 0` to `t_end` [s] with time step `dt` [s] on cells of size
-`dz` [m] down to `depth` [m]. `laser` is the intensity entering the tissue at the peak of the beam: a
-`Laser`, a function `I(t)` [W/m²] of the time [s], or a vector whose element `n` is the intensity
-[W/m²] from `(n - 1)dt` to `n dt`, zero after its end. `beam(x, y)` is the lateral profile, the local
-intensity relative to the peak at the position `x`, `y` [m]. The domain spans the ranges `x` and `y`,
-given as `(min, max)` [m], in cells of size `dx` [m]; its sides are insulated, so a domain that starts
-at a symmetry plane of the beam needs only one half or quarter of the beam. A single position instead
-of a range gives one column at that position, the 1D model. The simulation stops at the onset of
-ablation. The temperature at the `probes`, given as depths [m] on the beam axis or as points
-`(x, y, z)` [m], is recorded every `record_every` steps, and the whole field at the `snapshots` times
-[s]. `frames` time-lapse frames are recorded at equal intervals, for `plot_timelapse`; with
-`live = true` they are also shown during the run. With `use_gpu = true` the time loop runs on an
-NVIDIA GPU with CUDA.jl; the results are ordinary arrays either way.
+Simulate the temperature field from `t = 0` to `t_end` [s] with time step `dt` [s] in a box of `Lx` × `Ly` ×
+`Lz` [m], divided into `nx` × `ny` × `nz` cells, with `x` from `-Lx/2` to `Lx/2`, `y` from `-Ly/2` to `Ly/2` and
+the depth `z` from 0 to `Lz`. The default `nx = ny = 1` with `Lx = Ly = 0` is one column on the beam axis, the 1D
+model. `laser` is the intensity entering the tissue at the peak of the beam: a `Laser`, a function `I(t)` [W/m²]
+of the time [s], or a vector whose element `n` is the intensity [W/m²] from `(n - 1)dt` to `n dt`, zero after its
+end. `beam(x, y)` is the lateral profile, the local intensity relative to the peak at the position `x`, `y` [m].
+The sides of the box are insulated. A beam that is symmetric about `x = 0` or `y = 0` is simulated on one half of
+an even number of cells, which the insulated side mirrors, and the results are mirrored back. The simulation
+stops at the onset of ablation. The temperature at the `probes`, given as depths [m] on the beam axis or as
+points `(x, y, z)` [m], is recorded every `record_every` steps, and the whole field at the `snapshots` times [s].
+`frames` time-lapse frames are recorded at equal intervals, for `plot_timelapse`; with `live = true` they are
+also shown during the run. With `use_gpu = true` the time loop runs on an NVIDIA GPU with CUDA.jl; the results
+are ordinary arrays either way.
 """
 function run_simulation(m::Tissue, l; use_gpu = false, kwargs...)
     use_gpu && !CUDA.functional() && error("use_gpu = true, but CUDA.jl found no usable NVIDIA GPU")
     return run_simulation(m, l, use_gpu ? CuArray : Array; kwargs...)  # the array type as an argument keeps the loop type-stable
 end
 
-function run_simulation(m::Tissue, l, ::Type{A}; t_end, dt, depth, dz, beam = (x, y) -> 1.0, x = 0.0, y = 0.0,
-                        dx = Inf, T_initial = 36.0, probes = Float64[], snapshots = Float64[], record_every = 1,
-                        live = false, frames = live ? 100 : 0) where {A}
-    dt_max = m.rho * (m.w * m.cw + (1 - m.w) * m.cs) / (2 * m.k * (2 / dx^2 + 1 / dz^2))  # eq. (13) in 3D
+function run_simulation(m::Tissue, l, ::Type{A}; t_end, dt, Lz, nz, Lx = 0.0, Ly = 0.0, nx = 1, ny = 1,
+                        beam = (x, y) -> 1.0, T_initial = 36.0, probes = Float64[], snapshots = Float64[],
+                        record_every = 1, live = false, frames = live ? 100 : 0) where {A}
+    dx, dy, dz = Lx / nx, Ly / ny, Lz / nz
+    dt_max = m.rho * (m.w * m.cw + (1 - m.w) * m.cs) /  # eq. (13) in 3D; a single cell across has no conduction
+             (2 * m.k * sum(1 / d^2 for (n, d) in ((nx, dx), (ny, dy), (nz, dz)) if n > 1))
     dt <= dt_max || error("dt = $dt s is above the stability limit of $dt_max s")
 
-    (xc, ox), (yc, oy) = lateral_cells(x, dx), lateral_cells(y, dx)
-    N = round(Int, depth / dz)
-    z = ((1:N) .- 0.5) .* dz
-    profile = A([sum(beam(xi + u, yj + v) for u in ox, v in oy) / (length(ox) * length(oy)) for xi in xc, yj in yc])
-    absorbed = A([(exp(-m.mu * (i - 1) * dz) - exp(-m.mu * i * dz)) / dz for i in 1:N])  # Beer's law per unit fluence [1/m]
-    g_xy, g_z = m.k * dt / dx^2, m.k * dt / dz^2
+    x, y, z = centres(Lx, nx), centres(Ly, ny), ((1:nz) .- 0.5) .* dz
+    offsets(d) = ((1:8) .- 4.5) ./ 8 .* d  # the profile is averaged over 8 × 8 points per cell
+    profile = [sum(beam(xi + u, yj + v) for u in offsets(dx), v in offsets(dy)) / 64 for xi in x, yj in y]
+
+    # A beam symmetric about x = 0 (y = 0) on an even number of cells is simulated on the half with x > 0 (y > 0),
+    # which the insulated side mirrors
+    halve(n, dims) = iseven(n) && maximum(abs.(profile .- reverse(profile; dims))) <= 1e-12 * maximum(profile)
+    hx, hy = halve(nx, 1), halve(ny, 2)
+    ix, iy = hx ? (nx ÷ 2 + 1:nx) : (1:nx), hy ? (ny ÷ 2 + 1:ny) : (1:ny)
+    mirror(A) = unfold(unfold(A, 1, hx), 2, hy)  # the results of the whole box
+
+    absorbed = A([(exp(-m.mu * (i - 1) * dz) - exp(-m.mu * i * dz)) / dz for i in 1:nz])  # Beer's law per unit fluence [1/m]
+    g_x, g_y, g_z = (n > 1 ? m.k * dt / d^2 : 0.0 for (n, d) in ((nx, dx), (ny, dy), (nz, dz)))
     T_abl = ablation_temperature(m) + T_K
     Ea_R = m.Ea / R_gas
     probes = [p isa Real ? (0.0, 0.0, float(p)) : float.(Tuple(p)) for p in probes]
-    L = LinearIndices((length(xc), length(yc), N))  # trilinear interpolation between the 8 surrounding cell centres
-    stencils = [(interpolation(xc, p[1]), interpolation(yc, p[2]), interpolation(z, p[3])) for p in probes]
+    L = LinearIndices((length(ix), length(iy), nz))  # trilinear interpolation between the 8 surrounding cell centres
+    stencils = [(interpolation(x[ix], hx ? abs(p[1]) : p[1]), interpolation(y[iy], hy ? abs(p[2]) : p[2]),
+                 interpolation(z, p[3])) for p in probes]
     probe_i = [L[sx[a][1], sy[b][1], sz[c][1]] for a in 1:2, b in 1:2, c in 1:2, (sx, sy, sz) in stencils]
     probe_w = A([sx[a][2] * sy[b][2] * sz[c][2] for a in 1:2, b in 1:2, c in 1:2, (sx, sy, sz) in stencils])
     snap_steps = sort(round.(Int, snapshots ./ dt))
     nsteps = round(Int, t_end / dt)
     frame_steps = round.(Int, range(0, nsteps, length = frames))
-    show_frame = live ? live_timelapse(m, xc, yc, z, probes, t_end, T_initial) : Returns(nothing)
+    show_frame = live ? live_timelapse(m, x, y, z, probes, t_end, T_initial) : Returns(nothing)
 
-    T = A(fill(T_initial + T_K, length(xc), length(yc), N))
+    T = A(fill(T_initial + T_K, length(ix), length(iy), nz))
     T_new = similar(T)
     T_peak = copy(T)
     Omega = zero(T)
+    profile_sim = A(profile[ix, iy])
     t_rec, T_rec, t_snap, T_snap, frame_list = Float64[], Float64[], Float64[], Float64[], Frame[]
     t_ablation = nothing
     F_total = 0.0
@@ -161,8 +173,8 @@ function run_simulation(m::Tissue, l, ::Type{A}; t_end, dt, depth, dz, beam = (x
         end
         if jf <= frames && frame_steps[jf] <= n || ablating && frames > 0
             Ω = Array(Omega)
-            push!(frame_list, (t = t, I0 = F / dt, T = Float32.(Array(T) .- T_K),
-                               coagulation_depth = [coagulation_depth(view(Ω, i, j, :), z) for i in axes(Ω, 1), j in axes(Ω, 2)]))
+            depth = [coagulation_depth(view(Ω, i, j, :), z) for i in axes(Ω, 1), j in axes(Ω, 2)]
+            push!(frame_list, (t = t, I0 = F / dt, T = mirror(Float32.(Array(T) .- T_K)), coagulation_depth = mirror(depth)))
             show_frame(frame_list[end], t_rec, permutedims(reshape(T_rec, length(probes), length(t_rec))))
             while jf <= frames && frame_steps[jf] <= n
                 jf += 1
@@ -175,16 +187,16 @@ function run_simulation(m::Tissue, l, ::Type{A}; t_end, dt, depth, dz, beam = (x
         n == nsteps && break
 
         F_total += F
-        T_new .= stepped_temperature.(Ref(T), CartesianIndices(T), Ref(m), F, Ref(profile), Ref(absorbed), g_xy, g_z)
+        T_new .= stepped_temperature.(Ref(T), CartesianIndices(T), Ref(m), F, Ref(profile_sim), Ref(absorbed), g_x, g_y, g_z)
         T, T_new = T_new, T
         Omega .+= m.A .* exp.(-Ea_R ./ T) .* dt
         T_peak .= max.(T_peak, T)
     end
 
-    return SimulationResult(m, xc, yc, z, F_total .* Array(profile), t_rec, probes,
+    return SimulationResult(m, x, y, z, F_total .* profile, t_rec, probes,
                             permutedims(reshape(T_rec, length(probes), length(t_rec))), t_snap,
-                            reshape(T_snap, size(T)..., length(t_snap)), frame_list, Array(T_peak) .- T_K,
-                            Array(T) .- T_K, Array(Omega), t_ablation)
+                            mirror(reshape(T_snap, size(T)..., length(t_snap))), frame_list,
+                            mirror(Array(T_peak) .- T_K), mirror(Array(T) .- T_K), mirror(Array(Omega)), t_ablation)
 end
 
 """
