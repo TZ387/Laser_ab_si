@@ -34,7 +34,7 @@ The temperature follows the heat diffusion equation with this source,
 
 $$\rho c\, \frac{\partial T}{\partial t} = k \left(\frac{\partial^2 T}{\partial x^2} + \frac{\partial^2 T}{\partial y^2} + \frac{\partial^2 T}{\partial z^2}\right) + S.$$
 
-Here $\rho$ is the density of the tissue and $k$ its thermal conductivity. Its specific heat $c = w c_w + (1 - w) c_s$ is the mass-weighted mix of water ($w$ is the water mass fraction) and the solid component. The surface is insulated ($\partial T/\partial z = 0$ at $z = 0$), the tissue extends infinitely deep and wide, and the temperature starts uniform at `T_initial` (36 °C). Where the spot is much wider than the heated layer (tens of µm), heat flows only in depth, and the problem is one-dimensional, as in the paper.
+Here $\rho$ is the density of the tissue and $k$ its thermal conductivity. Its specific heat $c = w c_w + (1 - w) c_s$ is the mass-weighted mix of water ($w$ is the water mass fraction) and the solid component. At the surface, heat is lost to the air, $k\, \partial T/\partial z = h\,(T - T_{\rm air})$ at $z = 0$, with the heat transfer coefficient $h$ (`h_air`), which covers convection and radiation (about 10 W/(m²·K) in still air), and the air temperature $T_{\rm air}$ (`T_air`). By default $h = 0$ and the surface is insulated, as in the paper. The tissue extends infinitely deep and wide, and the temperature starts uniform at `T_initial` (36 °C). Where the spot is much wider than the heated layer (tens of µm), heat flows only in depth, and the problem is one-dimensional, as in the paper.
 
 #### Grid
 
@@ -42,7 +42,7 @@ As in MCmatlab, the tissue is a box of `Lx` × `Ly` × `Lz`, with $x$ from $-L_x
 
 #### Heat added to a cell in one time step
 
-The code works with energy. In each time step it computes the heat $\Delta Q$ per unit volume [J/m³] that each cell gains. There are two contributions.
+The code works with energy. In each time step it computes the heat $\Delta Q$ per unit volume [J/m³] that each cell gains, the sum of the contributions below.
 
 **Absorbed light.** The fluence delivered in the step at the peak of the beam is $F_{\rm step} = \int I_0\, dt$ over the step. For a `Laser` it is exact: $I_0$ times the time the step overlaps the pulses. For a function it is $I_0$ at the middle of the step times $\Delta t$ (midpoint rule), which is accurate when $I_0$ changes little within a step. For a vector it is element $n$ times $\Delta t$ in step $n$, from $(n-1)\Delta t$ to $n\Delta t$, and 0 after the end of the vector. Laterally, the profile is averaged over each cell with the midpoint rule on 8 × 8 points, which gives $f_{ij}$; a cell of zero width, as in the default column, takes $f$ at its centre. During the step, the light energy per unit area entering cell $(i, j, \ell)$ through its upper face is $F_{\rm step}\, f_{ij}\, e^{-\mu(\ell-1)\Delta z}$, and the energy leaving through its lower face is $F_{\rm step}\, f_{ij}\, e^{-\mu \ell \Delta z}$. The difference stays in the cell. Dividing it by the cell thickness gives the absorbed energy per unit volume:
 
@@ -54,7 +54,15 @@ This is the source $S$ integrated exactly over the depth of the cell. As a resul
 
 $$\Delta Q^{\rm cond} = \frac{k\, \Delta t}{\Delta x^2} \sum_{\text{2 neighbours in } x} (T_{\rm nb} - T) + \frac{k\, \Delta t}{\Delta y^2} \sum_{\text{2 neighbours in } y} (T_{\rm nb} - T) + \frac{k\, \Delta t}{\Delta z^2}\left(T_{\rm above} - 2T + T_{\rm below}\right).$$
 
-The total is $\Delta Q = \Delta Q^{\rm abs} + \Delta Q^{\rm cond}$. The heat one cell loses by conduction enters its neighbour, so conduction conserves energy exactly.
+The heat one cell loses by conduction enters its neighbour, so conduction conserves energy exactly.
+
+**Cooling by air.** Heat flows from the centre of a surface cell ($\ell = 1$) to the air through two resistances in series: conduction across the upper half of the cell, $\Delta z/(2k)$, and the transfer to the air, $1/h$. The surface cell thus gains
+
+$$\Delta Q^{\rm air} = -\frac{h_{\rm eff}\, \Delta t}{\Delta z}\,(T - T_{\rm air}), \qquad h_{\rm eff} = \frac{1}{1/h + \Delta z/(2k)},$$
+
+and the other cells nothing. For any cooling by air, $h \ll 2k/\Delta z$ and $h_{\rm eff} = h$; $h = \infty$ holds the surface at $T_{\rm air}$.
+
+The total is $\Delta Q = \Delta Q^{\rm abs} + \Delta Q^{\rm cond} + \Delta Q^{\rm air}$.
 
 #### Temperature update and time loop
 
@@ -69,12 +77,12 @@ The temperature rise of a cell is its heat input divided by its heat capacity, $
 
 The conduction term of a cell at the edge of the domain needs the temperature of a neighbour outside it. These ghost values are:
 
-- At the surface and at the sides, the ghost cell has the temperature of the edge cell, so no heat crosses the surface (insulated, as in the paper) or the sides. An insulated side acts as a mirror. The code uses this when every beam profile, averaged over the cells, is symmetric about the plane $x = 0$ to within $10^{-12}$ of the highest peak and `nx` is even: it simulates only the half with $x > 0$, insulated at $x = 0$, and mirrors the results back. The same holds for $y$, so a centred round beam takes a quarter of the time, while an off-centre or rotated beam is simulated on the whole box. So are two off-centre beams that are mirror images of each other, as they need not fire at the same time. The sides of the box should be further from the beam than the diffusion length (below), as they reflect the heat that reaches them.
+- At the surface and at the sides, the ghost cell has the temperature of the edge cell, so no heat is conducted across them. The sides are thus insulated, and so is the surface, as in the paper, apart from the cooling by air above. An insulated side acts as a mirror. The code uses this when every beam profile, averaged over the cells, is symmetric about the plane $x = 0$ to within $10^{-12}$ of the highest peak and `nx` is even: it simulates only the half with $x > 0$, insulated at $x = 0$, and mirrors the results back. The same holds for $y$, so a centred round beam takes a quarter of the time, while an off-centre or rotated beam is simulated on the whole box. So are two off-centre beams that are mirror images of each other, as they need not fire at the same time. The sides of the box should be further from the beam than the diffusion length (below), as they reflect the heat that reaches them.
 - At the bottom, $T_{N+1} = 2T_N - T_{N-1}$ in each column: the temperature gradient is extrapolated into the depth. The heat leaving through the bottom then equals the heat entering the last cell from above, so the last cell only passes heat on and stays near the initial temperature. This approximates infinitely deep tissue only until the heat reaches the bottom, after which the bottom acts like a heat sink at the initial temperature. The domain should therefore be deeper than the diffusion length $\sqrt{4Dt}$, with $D = k/(\rho c) \approx 1.1 \times 10^{-7}$ m²/s.
 
 #### Stability
 
-The explicit scheme is stable only for $\Delta t \le \rho c / [2k\,(1/\Delta x^2 + 1/\Delta y^2 + 1/\Delta z^2)]$, the 3D form of (13), roughly the time heat needs to diffuse across one cell. A direction with a single cell has no term. As $\Delta x$ and $\Delta y$ are usually much larger than $\Delta z$, the limit is close to the 1D one, $\rho c\, \Delta z^2 / (2k)$: 1.1 µs for $\Delta z$ = 0.5 µm and 4.5 µs for 1 µm. `run_simulation` stops with an error if `dt` is larger.
+The explicit scheme is stable only for $\Delta t \le \rho c / [2k\,(1/\Delta x^2 + 1/\Delta y^2 + 1/\Delta z^2)]$, the 3D form of (13), roughly the time heat needs to diffuse across one cell. A direction with a single cell has no term. As $\Delta x$ and $\Delta y$ are usually much larger than $\Delta z$, the limit is close to the 1D one, $\rho c\, \Delta z^2 / (2k)$: 1.1 µs for $\Delta z$ = 0.5 µm and 4.5 µs for 1 µm. The surface cell, with one neighbour in depth and the air above, has the shorter limit only when $h > 2k/\Delta z$, which is $8 \times 10^5$ W/(m²·K) at $\Delta z$ = 1 µm; at $h = \infty$ its limit is $\rho c / [k\,(2/\Delta x^2 + 2/\Delta y^2 + 3/\Delta z^2)]$. `run_simulation` stops with an error if `dt` is larger than either.
 
 #### Thermal damage
 
@@ -138,7 +146,7 @@ With both parts together, the loop does the following at each time $t = n\Delta 
 
 1. **Record** the probes and snapshots, as in Part 1, and also at the onset of ablation.
 2. **Stop** if any cell has $T \ge T_{ab}$ (returning `t_ablation` = $t$), or if $t$ = `t_end`.
-3. **Heat input**: $\Delta Q = \Delta Q^{\rm abs} + \Delta Q^{\rm cond}$ for every cell, with the ghost values at the boundaries.
+3. **Heat input**: $\Delta Q = \Delta Q^{\rm abs} + \Delta Q^{\rm cond} + \Delta Q^{\rm air}$ for every cell, with the ghost values at the boundaries.
 4. **Temperature update**: $T \leftarrow T + \Delta Q / (\rho\, c_{\rm eff}(T))$.
 5. **Damage and peak temperature**: $\Omega \leftarrow \Omega + A\, e^{-E_a/(R T)}\,\Delta t$, and update the peak temperature of each cell.
 
@@ -206,6 +214,8 @@ res = run_simulation(tissue, beams; Lx = 0.9e-3, Ly = 0.9e-3, nx = 36, ny = 36,
 ```
 
 The intensities of all beams add up, so beams may also overlap in time or space. Spots fired together, as one pulse, can be a single beam whose profile is the sum of the spots. Example 7 shows both. `ablation_threshold` takes a single beam.
+
+The surface is insulated by default. With `h_air` [W/(m²·K)], e.g. `h_air = 10` for still air, it is cooled by air at `T_air` [°C]. `T_air` defaults to `T_initial`, so that the uniform initial temperature is steady and the air takes up only the heat from the laser. Below 100 °C the model is linear, and the real temperature before the treatment, which is not uniform, adds to the result. With `T_air` below `T_initial` the surface also cools without the laser.
 
 `plot_results` shows the probe temperatures and the temperature and damage profiles on the beam axis. For a 3D run it adds the peak temperature in three orthogonal slices, which sliders move through the domain, with the boiled (above 100 °C) and coagulated zones outlined on the vertical slices and the probe positions marked; maps of the delivered fluence and the coagulation depth; and the coagulated volume. With `frames = 100`, `run_simulation` also records a time-lapse of the whole temperature field, which `plot_timelapse(res)` shows in the same kind of slices, with the zones that are boiling and coagulated at each time, and replays with a time slider and a play button; `plot_timelapse(res; file = "timelapse.mp4")` also saves it as a video. A frame takes 4 bytes per cell, 0.6 MB in Example 5, so large grids need fewer frames. With `live = true` the time-lapse is shown during the run. `plot_slices(res, data)` shows such slices of any 3D field, by default the peak temperature, or e.g. the fractional damage `1 .- exp.(-res.Omega)`.
 

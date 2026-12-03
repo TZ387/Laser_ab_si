@@ -62,6 +62,26 @@ end
         end
     end
 
+    @testset "Cooling by air" begin
+        # Without a laser, tissue at 36 °C cooled at the surface by air at 16 °C, against the solution for a
+        # semi-infinite solid (Carslaw & Jaeger), with ξ = z/(2√(Dt)) and h = Inf for a surface held at 16 °C:
+        # (T - 36)/(16 - 36) = erfc(ξ) - exp(-ξ²) erfcx(ξ + h√(Dt)/k)
+        D = skin.k / (skin.rho * c_liquid)
+        times = [1e-3, 5e-3]
+        for h in (2e4, Inf)
+            res = run_simulation(skin, t -> 0.0; h_air = h, T_air = 16.0, t_end = 5e-3, dt = 2e-6, Lz = 300e-6,
+                                 nz = 300, snapshots = times)
+            for (j, t) in enumerate(times)
+                ξ, s = res.z ./ (2sqrt(D * t)), sqrt(D * t)
+                exact = 36 .- 20 .* (erfc.(ξ) .- exp.(-ξ .^ 2) .* erfcx.(ξ .+ h * s / skin.k))
+                @test maximum(abs.(res.T_snapshot[1, 1, :, j] .- exact)) < 2e-3 * 20
+            end
+        end
+        # A surface held at the air temperature needs a shorter time step
+        @test_throws ErrorException run_simulation(skin, t -> 0.0; h_air = Inf, t_end = 1e-3, dt = 4e-6, Lz = 300e-6,
+                                                   nz = 300)
+    end
+
     @testset "Heat diffusion from a Gaussian beam" begin
         # A pulse delivered in the first time step
         F, w, dt = 500.0, 10e-6, 0.2e-6
@@ -189,10 +209,11 @@ end
 
     @testset "GPU matches the CPU" begin
         if CUDA.functional()
-            # A Gaussian beam through boiling up to the onset of ablation, with probes and snapshots
+            # A Gaussian beam through boiling up to the onset of ablation, with cooling by air, probes and snapshots
             laser = Laser(fluence = 1e4, duration = 300e-6)
             kw = (beam = gaussian(30e-6), Lx = 120e-6, Ly = 120e-6, nx = 24, ny = 24, t_end = 1e-3, dt = 1e-6,
-                  Lz = 100e-6, nz = 200, probes = [0, (20e-6, -10e-6, 5e-6)], snapshots = [100e-6], frames = 5)
+                  Lz = 100e-6, nz = 200, h_air = 1e3, T_air = 20.0, probes = [0, (20e-6, -10e-6, 5e-6)],
+                  snapshots = [100e-6], frames = 5)
             gpu, cpu = run_simulation(skin, laser; kw..., use_gpu = true), run_simulation(skin, laser; kw...)
             @test gpu.t_ablation == cpu.t_ablation !== nothing
             for f in (:fluence, :T_probe, :T_snapshot, :T_peak, :T, :Omega)

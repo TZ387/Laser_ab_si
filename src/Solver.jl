@@ -60,10 +60,11 @@ struct SimulationResult
 end
 
 # Temperature of cell I after one explicit time step, in which the fluence F[i, j] is delivered to column (i, j):
-# absorbed laser energy and conduction, converted to a temperature rise with eq. (8). Broadcast over the cell indices,
-# so the same code runs on the CPU and the GPU. Ghost cells equal to the edge cell make the sides and the surface
-# insulated; at the bottom the thermal gradient is extrapolated into the depth.
-Base.@propagate_inbounds function stepped_temperature(T, I, m::Tissue, F, absorbed, g_x, g_y, g_z)
+# absorbed laser energy, conduction and cooling of the surface by air at T_air, converted to a temperature rise with
+# eq. (8). Broadcast over the cell indices, so the same code runs on the CPU and the GPU. Ghost cells equal to the edge
+# cell make the sides and, apart from the air, the surface insulated; at the bottom the thermal gradient is
+# extrapolated into the depth.
+Base.@propagate_inbounds function stepped_temperature(T, I, m::Tissue, F, absorbed, g_x, g_y, g_z, g_air, T_air)
     nx, ny, nz = size(T)
     i, j, k = Tuple(I)
     Ti = T[I]
@@ -71,7 +72,8 @@ Base.@propagate_inbounds function stepped_temperature(T, I, m::Tissue, F, absorb
     ΔQ = F[i, j] * absorbed[k] +                                             # [J/m³]
          g_x * (T[max(i - 1, 1), j, k] - 2Ti + T[min(i + 1, nx), j, k]) +
          g_y * (T[i, max(j - 1, 1), k] - 2Ti + T[i, min(j + 1, ny), k]) +
-         g_z * (T[i, j, max(k - 1, 1)] - 2Ti + T_down)
+         g_z * (T[i, j, max(k - 1, 1)] - 2Ti + T_down) -
+         (k == 1 ? g_air * (Ti - T_air) : 0.0)
     return Ti + ΔQ / (m.rho * effective_heat_capacity(m, Ti))
 end
 
@@ -94,8 +96,8 @@ unfold(A, dims, on) = on ? cat(reverse(A; dims), A; dims) : A
 
 """
     run_simulation(tissue, laser; t_end, dt, Lz, nz, Lx = 0.0, Ly = 0.0, nx = 1, ny = 1, beam = (x, y) -> 1.0,
-                   T_initial = 36.0, probes = [], snapshots = [], record_every = 1, live = false,
-                   frames = live ? 100 : 0, use_gpu = false)
+                   T_initial = 36.0, h_air = 0.0, T_air = T_initial, probes = [], snapshots = [],
+                   record_every = 1, live = false, frames = live ? 100 : 0, use_gpu = false)
     run_simulation(tissue, [laser1 => beam1, laser2 => beam2, ...]; kwargs...)
 
 Simulate the temperature field from `t = 0` to `t_end` [s] with time step `dt` [s] in a box of `Lx` × `Ly` ×
@@ -105,9 +107,11 @@ model. `laser` is the intensity entering the tissue at the peak of the beam: a `
 of the time [s], or a vector whose element `n` is the intensity [W/m²] from `(n - 1)dt` to `n dt`, zero after its
 end. `beam(x, y)` is the lateral profile, the local intensity relative to the peak at the position `x`, `y` [m].
 Several beams, each with its own intensity and profile, are given as an array of pairs `laser => beam` in place
-of `laser`; their intensities add up. The sides of the box are insulated. When every beam is symmetric about
-`x = 0` or `y = 0`, the box is simulated on one half of an even number of cells, which the insulated side
-mirrors, and the results are mirrored back. The simulation stops at the onset of ablation. The temperature at
+of `laser`; their intensities add up. The surface loses heat to the air at `T_air` [°C] with the heat transfer
+coefficient `h_air` [W/(m²·K)]: 0 for an insulated surface, `Inf` for one held at `T_air`. The sides of the box
+are insulated. When every beam is symmetric about `x = 0` or `y = 0`, the box is simulated on one half of an even
+number of cells, which the insulated side mirrors, and the results are mirrored back. The simulation stops at the
+onset of ablation. The temperature at
 the `probes`, given as depths [m] on the beam axis or as points `(x, y, z)` [m], is recorded every
 `record_every` steps, and the whole field at the `snapshots` times [s]. `frames` time-lapse frames are recorded
 at equal intervals, for `plot_timelapse`; with `live = true` they are also shown during the run. With
@@ -119,11 +123,14 @@ function run_simulation(m::Tissue, l; use_gpu = false, kwargs...)
 end
 
 function run_simulation(m::Tissue, l, ::Type{A}; t_end, dt, Lz, nz, Lx = 0.0, Ly = 0.0, nx = 1, ny = 1,
-                        beam = (x, y) -> 1.0, T_initial = 36.0, probes = Float64[], snapshots = Float64[],
-                        record_every = 1, live = false, frames = live ? 100 : 0) where {A}
+                        beam = (x, y) -> 1.0, T_initial = 36.0, h_air = 0.0, T_air = T_initial,
+                        probes = Float64[], snapshots = Float64[], record_every = 1, live = false,
+                        frames = live ? 100 : 0) where {A}
     dx, dy, dz = Lx / nx, Ly / ny, Lz / nz
-    dt_max = m.rho * (m.w * m.cw + (1 - m.w) * m.cs) /  # eq. (13) in 3D; a single cell across has no conduction
-             (2 * m.k * sum(1 / d^2 for (n, d) in ((nx, dx), (ny, dy), (nz, dz)) if n > 1))
+    h_eff = 1 / (1 / h_air + dz / (2 * m.k))  # the air in series with the upper half of the surface cell
+    dt_max = m.rho * (m.w * m.cw + (1 - m.w) * m.cs) /  # eq. (13) in 3D; a single cell across has no conduction,
+             (2 * m.k * sum(1 / d^2 for (n, d) in ((nx, dx), (ny, dy), (nz, dz)) if n > 1) +
+              max(0.0, h_eff / dz - m.k / dz^2))        # and the surface cell sets the limit when h_air > 2k/Δz
     dt <= dt_max || error("dt = $dt s is above the stability limit of $dt_max s")
 
     x, y, z = centres(Lx, nx), centres(Ly, ny), ((1:nz) .- 0.5) .* dz
@@ -142,6 +149,7 @@ function run_simulation(m::Tissue, l, ::Type{A}; t_end, dt, Lz, nz, Lx = 0.0, Ly
 
     absorbed = A([(exp(-m.mu * (i - 1) * dz) - exp(-m.mu * i * dz)) / dz for i in 1:nz])  # Beer's law per unit fluence [1/m]
     g_x, g_y, g_z = (n > 1 ? m.k * dt / d^2 : 0.0 for (n, d) in ((nx, dx), (ny, dy), (nz, dz)))
+    g_air = h_eff * dt / dz
     T_abl = ablation_temperature(m) + T_K
     Ea_R = m.Ea / R_gas
     probes = [p isa Real ? (0.0, 0.0, float(p)) : float.(Tuple(p)) for p in probes]
@@ -199,7 +207,8 @@ function run_simulation(m::Tissue, l, ::Type{A}; t_end, dt, Lz, nz, Lx = 0.0, Ly
         n == nsteps && break
 
         F_total .+= F_beam
-        T_new .= stepped_temperature.(Ref(T), CartesianIndices(T), Ref(m), Ref(F), Ref(absorbed), g_x, g_y, g_z)
+        T_new .= stepped_temperature.(Ref(T), CartesianIndices(T), Ref(m), Ref(F), Ref(absorbed), g_x, g_y, g_z,
+                                      g_air, T_air + T_K)
         T, T_new = T_new, T
         Omega .+= m.A .* exp.(-Ea_R ./ T) .* dt
         T_peak .= max.(T_peak, T)
