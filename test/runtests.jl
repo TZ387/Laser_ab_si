@@ -120,6 +120,25 @@ end
         @test stored ≈ sum(res.fluence) * dx^2 * (1 - exp(-skin.mu * 100e-6)) rtol = 1e-8  # the delivered fluence
     end
 
+    @testset "Several beams" begin
+        # Two spots, mirror images of each other, the second fired while the first cools: a pattern that is not
+        # symmetric at every moment. Below the boiling point the temperature rise is linear in the source, so it is the
+        # sum of the rises from each beam on its own.
+        F, w, a = 400.0, 15e-6, 25e-6
+        spot(x0) = (x, y) -> gaussian(w)(x - x0, y)
+        b1 = Laser(fluence = F, duration = 50e-6) => spot(-a)
+        b2 = Laser(fluence = F, duration = 50e-6, delay = 120.3e-6) => spot(a)
+        kw = (Lx = 120e-6, Ly = 80e-6, nx = 24, ny = 16, t_end = 300e-6, dt = 0.7e-6, Lz = 100e-6, nz = 200,
+              snapshots = [100e-6])
+        both, alone1, alone2 = (run_simulation(skin, b; kw...) for b in ([b1, b2], [b1], [b2]))
+        @test maximum(both.T_peak) < skin.T0
+        @test both.fluence ≈ alone1.fluence .+ alone2.fluence rtol = 1e-12
+        @test both.T .- 36 ≈ (alone1.T .- 36) .+ (alone2.T .- 36) rtol = 1e-10
+        @test both.T_snapshot .- 36 ≈ (alone1.T_snapshot .- 36) .+ (alone2.T_snapshot .- 36) rtol = 1e-10
+        stored = sum(skin.rho * c_liquid .* (both.T .- 36)) * 5e-6 * 5e-6 * 0.5e-6
+        @test stored ≈ sum(both.fluence) * 5e-6 * 5e-6 * (1 - exp(-skin.mu * 100e-6)) rtol = 1e-8
+    end
+
     @testset "Local equation of state without conduction (paper Fig. 3)" begin
         # The energy density absorbed at the surface up to the onset of ablation equals ∫ ρ c_eff dT
         m, I0, dz = Tissue(k = 0.0), 1e7, 0.5e-6
