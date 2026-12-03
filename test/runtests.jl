@@ -155,6 +155,13 @@ end
             end
         end
 
+        # A delayed Laser matches the same pulse given as a function, to the rounding of the pulse edges
+        delayed = run_simulation(skin, Laser(fluence = F, duration = τ, delay = 200e-6); t_end = 1e-3, grid...)
+        shifted = run_simulation(skin, t -> 200e-6 <= t < 200e-6 + τ ? F / τ : 0.0; t_end = 1e-3, grid...)
+        for f in (:T_peak, :T, :Omega)
+            @test getfield(delayed, f) ≈ getfield(shifted, f) rtol = 1e-10
+        end
+
         # Only the shape counts for the threshold; t_end defaults to the end of the vector
         F_th = ablation_threshold(skin, Laser(fluence = 0, duration = τ); grid...)
         @test ablation_threshold(skin, t -> t < τ ? 1.0 : 0.0; t_end = τ, grid...) ≈ F_th

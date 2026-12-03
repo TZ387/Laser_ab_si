@@ -8,14 +8,15 @@ Base.@kwdef struct Laser
     duration :: Float64          # Pulse duration [s]
     n_pulses :: Int     = 1      # Number of pulses
     rep_rate :: Float64 = 0.0    # Repetition rate [Hz], needed when n_pulses > 1
-    function Laser(fluence, duration, n_pulses, rep_rate)
+    delay    :: Float64 = 0.0    # Start of the first pulse [s]
+    function Laser(fluence, duration, n_pulses, rep_rate, delay)
         n_pulses == 1 || 0 < duration * rep_rate < 1 ||
             error("n_pulses > 1 needs a rep_rate at which the pulses do not overlap")
-        return new(fluence, duration, n_pulses, rep_rate)
+        return new(fluence, duration, n_pulses, rep_rate, delay)
     end
 end
 
-pulse_start(l::Laser, j) = j == 0 ? 0.0 : j / l.rep_rate  # j = 0, 1, …, n_pulses - 1
+pulse_start(l::Laser, j) = l.delay + (j == 0 ? 0.0 : j / l.rep_rate)  # j = 0, 1, …, n_pulses - 1
 
 # End of the irradiation [s] by a Laser or an intensity vector; an intensity function has none
 irradiation_end(l::Laser, _) = pulse_start(l, l.n_pulses - 1) + l.duration
@@ -27,8 +28,9 @@ delivered_fluence(I::AbstractVector, n, dt) = get(I, n + 1, 0.0) * dt  # zero af
 delivered_fluence(I, n, dt) = I((n + 0.5) * dt) * dt                    # midpoint rule
 function delivered_fluence(l::Laser, n, dt)
     t = n * dt
+    last_started(t) = floor(Int, (t - l.delay) * l.rep_rate)  # index of the last pulse started by time t
     overlap = 0.0
-    for j in max(0, floor(Int, (t - l.duration) * l.rep_rate)):min(l.n_pulses - 1, floor(Int, (t + dt) * l.rep_rate))
+    for j in max(0, last_started(t - l.duration)):min(l.n_pulses - 1, last_started(t + dt))
         ts = pulse_start(l, j)
         overlap += max(0.0, min(t + dt, ts + l.duration) - max(t, ts))
     end
@@ -221,7 +223,7 @@ function ablation_threshold(m::Tissue, l; tol = 1.0, dt, t_end = irradiation_end
 end
 
 # The laser scaled to the fluence F [J/m²]: of one pulse for a Laser, delivered up to t_end otherwise
-with_fluence(l::Laser, F, _, _) = Laser(F, l.duration, l.n_pulses, l.rep_rate)
+with_fluence(l::Laser, F, _, _) = Laser(F, l.duration, l.n_pulses, l.rep_rate, l.delay)
 function with_fluence(I, F, dt, t_end)
     s = F / sum(delivered_fluence(I, n, dt) for n in 0:round(Int, t_end / dt) - 1)
     return I isa AbstractVector ? s .* I : t -> s * I(t)
