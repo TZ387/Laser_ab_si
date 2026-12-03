@@ -27,9 +27,8 @@ delivered_fluence(I::AbstractVector, n, dt) = get(I, n + 1, 0.0) * dt  # zero af
 delivered_fluence(I, n, dt) = I((n + 0.5) * dt) * dt                    # midpoint rule
 function delivered_fluence(l::Laser, n, dt)
     t = n * dt
-    j0 = l.n_pulses == 1 ? 0 : clamp(floor(Int, t * l.rep_rate), 0, l.n_pulses - 1)
     overlap = 0.0
-    for j in j0:min(j0 + 1, l.n_pulses - 1)
+    for j in max(0, floor(Int, (t - l.duration) * l.rep_rate)):min(l.n_pulses - 1, floor(Int, (t + dt) * l.rep_rate))
         ts = pulse_start(l, j)
         overlap += max(0.0, min(t + dt, ts + l.duration) - max(t, ts))
     end

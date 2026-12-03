@@ -105,6 +105,11 @@ end
         stored = sum(skin.rho * c_liquid .* (res.T .- 36)) * 0.5e-6
         @test stored ≈ 3F * (1 - exp(-skin.mu * depth)) rtol = 1e-8
 
+        # Time steps that span several pulses, on a coarse grid
+        laser = Laser(fluence = F, duration = 20e-6, n_pulses = 10, rep_rate = 1e4)
+        res = run_simulation(skin, laser; t_end = 2e-3, dt = 0.25e-3, Lz = 2e-3, nz = 40)
+        @test sum(skin.rho * c_liquid .* (res.T .- 36)) * 50e-6 ≈ 10F rtol = 1e-8
+
         # A Gaussian beam in a box of 2X × 2X that holds all of it: the energy is F π w²/2
         w, X, n, dz = 20e-6, 80e-6, 20, 0.5e-6
         res = run_simulation(skin, Laser(fluence = F, duration = 300e-6); beam = gaussian(w),
