@@ -32,9 +32,9 @@ Surface reflection and scattering are not modelled; $I_0 f$ is the intensity tha
 
 The temperature follows the heat diffusion equation with this source,
 
-$$\rho c\, \frac{\partial T}{\partial t} = k \left(\frac{\partial^2 T}{\partial x^2} + \frac{\partial^2 T}{\partial y^2} + \frac{\partial^2 T}{\partial z^2}\right) + S.$$
+$$\rho c\, \frac{\partial T}{\partial t} = k \left(\frac{\partial^2 T}{\partial x^2} + \frac{\partial^2 T}{\partial y^2} + \frac{\partial^2 T}{\partial z^2}\right) + S - \omega \rho_b c_b\, (T - T_b).$$
 
-Here $\rho$ is the density of the tissue and $k$ its thermal conductivity. Its specific heat $c = w c_w + (1 - w) c_s$ is the mass-weighted mix of water ($w$ is the water mass fraction) and the solid component. At the surface, heat is lost to the air, $k\, \partial T/\partial z = h\,(T - T_{\rm air})$ at $z = 0$, with the heat transfer coefficient $h$ (`h_air`), which covers convection and radiation (about 10 W/(m²·K) in still air), and the air temperature $T_{\rm air}$ (`T_air`). By default $h = 0$ and the surface is insulated, as in the paper. The tissue extends infinitely deep and wide, and the temperature starts uniform at `T_initial` (36 °C). Where the spot is much wider than the heated layer (tens of µm), heat flows only in depth, and the problem is one-dimensional, as in the paper.
+Here $\rho$ is the density of the tissue and $k$ its thermal conductivity. Its specific heat $c = w c_w + (1 - w) c_s$ is the mass-weighted mix of water ($w$ is the water mass fraction) and the solid component. The last term is the heat taken up by blood perfusion (Pennes): blood with density $\rho_b$ and specific heat $c_b$ enters the tissue at the temperature $T_b$ (`T_blood`) and leaves it at the local tissue temperature. The perfusion rate $\omega$ [1/s] (`perfusion`) is the volume of blood per volume of tissue and second, about 0.5–2 × 10⁻³ s⁻¹ in the dermis. It may depend on the depth, as the epidermis and, for example, the cornea have no blood vessels. By default $\omega = 0$, as in the paper. At the surface, heat is lost to the air, $k\, \partial T/\partial z = h\,(T - T_{\rm air})$ at $z = 0$, with the heat transfer coefficient $h$ (`h_air`), which covers convection and radiation (about 10 W/(m²·K) in still air), and the air temperature $T_{\rm air}$ (`T_air`). By default $h = 0$ and the surface is insulated, as in the paper. The tissue extends infinitely deep and wide, and the temperature starts uniform at `T_initial` (36 °C). Where the spot is much wider than the heated layer (tens of µm), heat flows only in depth, and the problem is one-dimensional, as in the paper.
 
 #### Grid
 
@@ -62,7 +62,9 @@ $$\Delta Q^{\rm air} = -\frac{h_{\rm eff}\, \Delta t}{\Delta z}\,(T - T_{\rm air
 
 and the other cells nothing. For any cooling by air, $h \ll 2k/\Delta z$ and $h_{\rm eff} = h$; $h = \infty$ holds the surface at $T_{\rm air}$.
 
-The total is $\Delta Q = \Delta Q^{\rm abs} + \Delta Q^{\rm cond} + \Delta Q^{\rm air}$.
+**Blood perfusion.** A cell in layer $\ell$ gains $\Delta Q^{\rm perf} = -\omega_\ell\, \rho_b c_b\, \Delta t\, (T - T_b)$, with $\omega_\ell$ the perfusion rate at the centre of the layer.
+
+The total is $\Delta Q = \Delta Q^{\rm abs} + \Delta Q^{\rm cond} + \Delta Q^{\rm air} + \Delta Q^{\rm perf}$.
 
 #### Temperature update and time loop
 
@@ -82,7 +84,7 @@ The conduction term of a cell at the edge of the domain needs the temperature of
 
 #### Stability
 
-The explicit scheme is stable only for $\Delta t \le \rho c / [2k\,(1/\Delta x^2 + 1/\Delta y^2 + 1/\Delta z^2)]$, the 3D form of (13), roughly the time heat needs to diffuse across one cell. A direction with a single cell has no term. As $\Delta x$ and $\Delta y$ are usually much larger than $\Delta z$, the limit is close to the 1D one, $\rho c\, \Delta z^2 / (2k)$: 1.1 µs for $\Delta z$ = 0.5 µm and 4.5 µs for 1 µm. The surface cell, with one neighbour in depth and the air above, has the shorter limit only when $h > 2k/\Delta z$, which is $8 \times 10^5$ W/(m²·K) at $\Delta z$ = 1 µm; at $h = \infty$ its limit is $\rho c / [k\,(2/\Delta x^2 + 2/\Delta y^2 + 3/\Delta z^2)]$. `run_simulation` stops with an error if `dt` is larger than either.
+The explicit scheme is stable only for $\Delta t \le \rho c / [2k\,(1/\Delta x^2 + 1/\Delta y^2 + 1/\Delta z^2)]$, the 3D form of (13), roughly the time heat needs to diffuse across one cell. A direction with a single cell has no term. As $\Delta x$ and $\Delta y$ are usually much larger than $\Delta z$, the limit is close to the 1D one, $\rho c\, \Delta z^2 / (2k)$: 1.1 µs for $\Delta z$ = 0.5 µm and 4.5 µs for 1 µm. The surface cell, with one neighbour in depth and the air above, has the shorter limit only when $h > 2k/\Delta z$, which is $8 \times 10^5$ W/(m²·K) at $\Delta z$ = 1 µm; at $h = \infty$ its limit is $\rho c / [k\,(2/\Delta x^2 + 2/\Delta y^2 + 3/\Delta z^2)]$. `run_simulation` stops with an error if `dt` is larger than either. Perfusion would shorten the limit by a fraction $\omega \rho_b c_b \Delta z^2 / (2k)$, $10^{-4}$ for $\omega = 2 \times 10^{-3}$ s⁻¹ and $\Delta z$ = 0.1 mm, so it is left out.
 
 #### Thermal damage
 
@@ -146,7 +148,7 @@ With both parts together, the loop does the following at each time $t = n\Delta 
 
 1. **Record** the probes and snapshots, as in Part 1, and also at the onset of ablation.
 2. **Stop** if any cell has $T \ge T_{ab}$ (returning `t_ablation` = $t$), or if $t$ = `t_end`.
-3. **Heat input**: $\Delta Q = \Delta Q^{\rm abs} + \Delta Q^{\rm cond} + \Delta Q^{\rm air}$ for every cell, with the ghost values at the boundaries.
+3. **Heat input**: $\Delta Q = \Delta Q^{\rm abs} + \Delta Q^{\rm cond} + \Delta Q^{\rm air} + \Delta Q^{\rm perf}$ for every cell, with the ghost values at the boundaries.
 4. **Temperature update**: $T \leftarrow T + \Delta Q / (\rho\, c_{\rm eff}(T))$.
 5. **Damage and peak temperature**: $\Omega \leftarrow \Omega + A\, e^{-E_a/(R T)}\,\Delta t$, and update the peak temperature of each cell.
 
@@ -215,7 +217,15 @@ res = run_simulation(tissue, beams; Lx = 0.9e-3, Ly = 0.9e-3, nx = 36, ny = 36,
 
 The intensities of all beams add up, so beams may also overlap in time or space. Spots fired together, as one pulse, can be a single beam whose profile is the sum of the spots. Example 7 shows both. `ablation_threshold` takes a single beam.
 
-The surface is insulated by default. With `h_air` [W/(m²·K)], e.g. `h_air = 10` for still air, it is cooled by air at `T_air` [°C]. `T_air` defaults to `T_initial`, so that the uniform initial temperature is steady and the air takes up only the heat from the laser. Below 100 °C the model is linear, and the real temperature before the treatment, which is not uniform, adds to the result. With `T_air` below `T_initial` the surface also cools without the laser.
+By default the surface is insulated and the tissue is not perfused, as in the paper. With `h_air` [W/(m²·K)], e.g. `h_air = 10` for still air, the surface is cooled by air at `T_air` [°C]. With `perfusion` [1/s], blood at `T_blood` [°C] perfuses the tissue. The rate is a number, or a function of the depth [m] for layers with and without blood vessels:
+
+```julia
+res = run_simulation(tissue, laser; h_air = 10.0,
+                     perfusion = z -> 0.1e-3 < z < 1.5e-3 ? 1.25e-3 : 0.0,   # perfused dermis below the epidermis
+                     t_end = 60.0, dt = 0.02, Lz = 10e-3, nz = 100)
+```
+
+`T_air` and `T_blood` default to `T_initial`, so that the uniform initial temperature is steady and the air and the blood take up only the heat from the laser. Below 100 °C the model is linear, and the real temperature before the treatment, which is not uniform, adds to the result. With `T_air` or `T_blood` different from `T_initial` the temperature also changes without the laser.
 
 `plot_results` shows the probe temperatures and the temperature and damage profiles on the beam axis. For a 3D run it adds the peak temperature in three orthogonal slices, which sliders move through the domain, with the boiled (above 100 °C) and coagulated zones outlined on the vertical slices and the probe positions marked; maps of the delivered fluence and the coagulation depth; and the coagulated volume. With `frames = 100`, `run_simulation` also records a time-lapse of the whole temperature field, which `plot_timelapse(res)` shows in the same kind of slices, with the zones that are boiling and coagulated at each time, and replays with a time slider and a play button; `plot_timelapse(res; file = "timelapse.mp4")` also saves it as a video. A frame takes 4 bytes per cell, 0.6 MB in Example 5, so large grids need fewer frames. With `live = true` the time-lapse is shown during the run. `plot_slices(res, data)` shows such slices of any 3D field, by default the peak temperature, or e.g. the fractional damage `1 .- exp.(-res.Omega)`.
 

@@ -1,5 +1,6 @@
 # Tissue properties. Defaults are human skin from Majaron et al., Appl. Phys. B 69, 71 (1999), Table 1.
-# The water and vapour properties at the end are not given in the paper.
+# The water, vapour and blood properties at the end are not given in the paper; those of blood are from the IT'IS
+# Foundation tissue database.
 Base.@kwdef struct Tissue
     w       :: Float64 = 0.70      # Water content (mass fraction)
     mu      :: Float64 = 300e3     # Absorption coefficient [1/m]
@@ -19,4 +20,6 @@ Base.@kwdef struct Tissue
     q0      :: Float64 = 2.257e6   # Latent heat of evaporation at T0 [J/kg]
     p0      :: Float64 = 1e5       # Initial cavity pressure [Pa]
     T0      :: Float64 = 100.0     # Boiling point of water at p0 [°C]
+    rho_b   :: Float64 = 1050.0    # Density of blood [kg/m³]
+    cb      :: Float64 = 3617.0    # Specific heat of blood [J/(kg·K)]
 end

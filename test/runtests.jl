@@ -82,6 +82,18 @@ end
                                                    nz = 300)
     end
 
+    @testset "Blood perfusion" begin
+        # Without a laser, tissue at 36 °C perfused by blood at 46 °C approaches it at the rate ω ρ_b c_b/(ρ c),
+        # to the first-order error of the time steps
+        ω, t = 0.01, 20.0
+        exact = -10exp(-ω * skin.rho_b * skin.cb / (skin.rho * c_liquid) * t)  # T - 46
+        kw = (T_blood = 46.0, t_end = t, dt = 0.01, Lz = 4e-3, nz = 4)
+        @test run_simulation(skin, t -> 0.0; perfusion = ω, kw...).T[:] .- 46 ≈ fill(exact, 4) rtol = 1e-4
+        # Without conduction each layer follows its own perfusion rate, here zero in the upper two
+        res = run_simulation(Tissue(k = 0.0), t -> 0.0; perfusion = z -> z > 2e-3 ? ω : 0.0, kw...)
+        @test res.T[:] .- 46 ≈ [-10, -10, exact, exact] rtol = 1e-4
+    end
+
     @testset "Heat diffusion from a Gaussian beam" begin
         # A pulse delivered in the first time step
         F, w, dt = 500.0, 10e-6, 0.2e-6
@@ -209,11 +221,12 @@ end
 
     @testset "GPU matches the CPU" begin
         if CUDA.functional()
-            # A Gaussian beam through boiling up to the onset of ablation, with cooling by air, probes and snapshots
+            # A Gaussian beam through boiling up to the onset of ablation, with cooling by air, perfusion below 20 µm,
+            # probes and snapshots
             laser = Laser(fluence = 1e4, duration = 300e-6)
             kw = (beam = gaussian(30e-6), Lx = 120e-6, Ly = 120e-6, nx = 24, ny = 24, t_end = 1e-3, dt = 1e-6,
-                  Lz = 100e-6, nz = 200, h_air = 1e3, T_air = 20.0, probes = [0, (20e-6, -10e-6, 5e-6)],
-                  snapshots = [100e-6], frames = 5)
+                  Lz = 100e-6, nz = 200, h_air = 1e3, T_air = 20.0, perfusion = z -> z > 20e-6 ? 0.1 : 0.0,
+                  T_blood = 37.0, probes = [0, (20e-6, -10e-6, 5e-6)], snapshots = [100e-6], frames = 5)
             gpu, cpu = run_simulation(skin, laser; kw..., use_gpu = true), run_simulation(skin, laser; kw...)
             @test gpu.t_ablation == cpu.t_ablation !== nothing
             for f in (:fluence, :T_probe, :T_snapshot, :T_peak, :T, :Omega)
