@@ -152,7 +152,7 @@ This goes beyond the paper. A cell that reaches $T_{ab}$ is ablated, together wi
 
 While the tissue is ablated, its surface thus stays at $T_{ab}$. Cells are ablated whole, so the crater depth is resolved to $\Delta z$, and $\Delta z$ must resolve the absorption depth $1/\mu$ for the surface to reach $T_{ab}$ at all: a cell of 0.1 mm never does. Ablated cells are NaN in the temperature fields and in the probes in or next to them, while they keep the peak temperature and the damage $\Omega$ they reached, as they were coagulated before they were ablated.
 
-The ablated material does not absorb the light that follows it (plume shielding), and recoil and other mechanical effects, as well as the drop of the absorption coefficient as the water heats up and dries out, are not modelled. Without conduction, the model ablates 1 mm³ of tissue with 0.93 J (the paper: 0.89 J/mm³), about 11 µm per J/cm² above the threshold, and conduction changes this little. The measured specific heat of ablation of skin is 1.5 J/mm³ or higher, which the paper attributes to heat diffusion and to the changing absorption coefficient. The model therefore probably ablates too deep, and leaves too little heat in the tissue.
+The ablated material does not absorb the light that follows it (plume shielding), and recoil and other mechanical effects, as well as the drop of the absorption coefficient as the water heats up and dries out, are not modelled. Without conduction, the model ablates 1 mm³ of tissue with 0.93 J (the paper: 0.89 J/mm³), about 11 µm per J/cm² above the threshold, and conduction changes this little (Example 8). The measured specific heat of ablation of skin is 1.5 J/mm³ or higher, which the paper attributes to heat diffusion and to the changing absorption coefficient. The model therefore probably ablates too deep, and leaves too little heat in the tissue.
 
 #### Complete time step
 
@@ -185,7 +185,7 @@ With both parts together, the loop does the following at each time $t = n\Delta 
 | [src/Beam.jl](src/Beam.jl) | Lateral beam profiles: `gaussian`, `super_gaussian`, `flat_top`, `rectangle` |
 | [src/Solver.jl](src/Solver.jl) | `Laser` pulse train or any intensity $I_0(t)$, `run_simulation` with one or several beams on a 3D grid (CPU or GPU), `ablation_threshold`, `coagulation_depth` |
 | [src/Plotting.jl](src/Plotting.jl) | `plot_results`, `plot_timelapse`, `plot_slices` (GLMakie) |
-| [Examples/](Examples) | Runnable scripts for single pulses, ablation thresholds, pulse trains, other pulse shapes, beams of finite size, arrays of microbeams, and spots fired one after another or together |
+| [Examples/](Examples) | Runnable scripts for single pulses, ablation thresholds, pulse trains, other pulse shapes, beams of finite size, arrays of microbeams, spots fired one after another or together, and ablation |
 | [test/runtests.jl](test/runtests.jl) | Tests |
 
 Units are SI, temperatures are in °C.
