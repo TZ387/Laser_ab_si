@@ -120,14 +120,16 @@ end
         # the symmetry by 1e-9 makes the code simulate all of the box, which must give the same result.
         kw = (Lx = 120e-6, Ly = 120e-6, nx = 24, ny = 24, t_end = 400e-6, dt = 1e-6, Lz = 50e-6, nz = 100,
               probes = [(10e-6, 5e-6, 2e-6), (-10e-6, -5e-6, 2e-6)])
-        laser = Laser(fluence = 0.6e4, duration = 300e-6)  # through boiling
+        laser = Laser(fluence = 1.5e4, duration = 300e-6)  # through boiling and ablation
         symmetric = run_simulation(skin, laser; beam = gaussian(20e-6), kw...)
         whole = run_simulation(skin, laser; beam = (x, y) -> (1 + 1e-9 * (x > 0)) * gaussian(20e-6)(x, y), kw...)
-        @test symmetric.T == reverse(symmetric.T, dims = 1) == reverse(symmetric.T, dims = 2)
-        @test symmetric.T_probe[:, 1] == symmetric.T_probe[:, 2]
-        @test whole.T ≈ symmetric.T rtol = 1e-8
+        @test ablation_depth(symmetric) > 0
+        @test isequal(symmetric.T, reverse(symmetric.T, dims = 1)) && isequal(symmetric.T, reverse(symmetric.T, dims = 2))
+        @test isequal(symmetric.T_probe[:, 1], symmetric.T_probe[:, 2])
+        @test whole.ablation_depth == symmetric.ablation_depth
+        @test whole.T ≈ symmetric.T rtol = 1e-8 nans = true
         @test whole.Omega ≈ symmetric.Omega rtol = 1e-6
-        @test whole.T_probe ≈ symmetric.T_probe rtol = 1e-8
+        @test whole.T_probe ≈ symmetric.T_probe rtol = 1e-8 nans = true
     end
 
     @testset "Energy conservation of a pulse train" begin
@@ -180,14 +182,32 @@ end
         @test absorbed ≈ sum(m.rho * effective_heat_capacity(m, T) for T in Ts) * step(Ts) rtol = 1e-3
     end
 
+    @testset "Removal of ablated tissue" begin
+        # Without conduction, the light delivered equals the heat taken away by the ablated cells, each at the ablation
+        # temperature to within a time step, plus the heat left in the tissue; ∫ρ c_eff dT from 36 °C, tabulated
+        m, I0, dz, t = Tissue(k = 0.0), 1e8, 0.5e-6, 0.5e-3
+        res = run_simulation(m, t -> I0; t_end = t, dt = 0.02e-6, Lz = 100e-6, nz = 200)
+        Ts = range(36.0, 300.0, length = 264_001)
+        c_eff = [m.rho * effective_heat_capacity(m, T + T_K) for T in Ts]
+        Hs = [0; cumsum((c_eff[1:end-1] .+ c_eff[2:end]) ./ 2 .* step(Ts))]
+        H(T) = Hs[round(Int, (T - 36) / step(Ts)) + 1]
+        ablated = count(isnan, res.T)
+        @test ablation_depth(res) ≈ ablated * dz
+        @test ablated * dz * H(ablation_temperature(m)) + sum(H, filter(!isnan, res.T)) * dz ≈ I0 * t rtol = 1e-3
+    end
+
     @testset "Ablation threshold and coagulation depth" begin
         grid = (dt = 1e-6, Lz = 100e-6, nz = 200)
         F_th = [ablation_threshold(skin, Laser(fluence = 0, duration = τ); grid...) for τ in (100e-6, 300e-6, 900e-6)]
         @test issorted(F_th)  # paper Fig. 7
         laser(F) = Laser(fluence = F, duration = 300e-6)
-        res = run_simulation(skin, laser(1.01F_th[2]); t_end = 300e-6, grid..., frames = 2)
+        res = run_simulation(skin, laser(1.01F_th[2]); t_end = 300e-6, grid..., frames = 2, stop_at_ablation = true)
         @test res.t_ablation !== nothing
         @test [f.t for f in res.frames] == [0, res.t_ablation]  # the last frame is at the onset of ablation
+        removed = run_simulation(skin, laser(1.01F_th[2]); t_end = 300e-6, grid..., frames = 2)  # goes on, ablating
+        @test removed.t_ablation == res.t_ablation
+        @test removed.frames[end].t ≈ 300e-6
+        @test ablation_depth(removed) > 0 && removed.frames[end].ablation_depth == removed.ablation_depth
         @test run_simulation(skin, laser(0.99F_th[2]); t_end = 300e-6, grid...).t_ablation === nothing
 
         z_coag = [coagulation_depth(run_simulation(skin, laser(F); t_end = 5.3e-3, grid...)) for F in (0.3e4, 0.6e4)]
@@ -221,19 +241,20 @@ end
 
     @testset "GPU matches the CPU" begin
         if CUDA.functional()
-            # A Gaussian beam through boiling up to the onset of ablation, with cooling by air, perfusion below 20 µm,
-            # probes and snapshots
+            # A Gaussian beam through boiling and ablation, with cooling by air, perfusion below 20 µm, probes and
+            # snapshots
             laser = Laser(fluence = 1e4, duration = 300e-6)
             kw = (beam = gaussian(30e-6), Lx = 120e-6, Ly = 120e-6, nx = 24, ny = 24, t_end = 1e-3, dt = 1e-6,
                   Lz = 100e-6, nz = 200, h_air = 1e3, T_air = 20.0, perfusion = z -> z > 20e-6 ? 0.1 : 0.0,
                   T_blood = 37.0, probes = [0, (20e-6, -10e-6, 5e-6)], snapshots = [100e-6], frames = 5)
             gpu, cpu = run_simulation(skin, laser; kw..., use_gpu = true), run_simulation(skin, laser; kw...)
             @test gpu.t_ablation == cpu.t_ablation !== nothing
+            @test gpu.ablation_depth == cpu.ablation_depth
             for f in (:fluence, :T_probe, :T_snapshot, :T_peak, :T, :Omega)
-                @test getfield(gpu, f) ≈ getfield(cpu, f) rtol = 1e-12
+                @test getfield(gpu, f) ≈ getfield(cpu, f) rtol = 1e-12 nans = true
             end
-            for f in (:T, :coagulation_depth)
-                @test getfield.(gpu.frames, f) ≈ getfield.(cpu.frames, f) rtol = 1e-6  # T in single precision
+            for f in (:T, :coagulation_depth, :ablation_depth)
+                @test getfield.(gpu.frames, f) ≈ getfield.(cpu.frames, f) rtol = 1e-6 nans = true  # T in single precision
             end
         else
             @test_skip CUDA.functional()

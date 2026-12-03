@@ -30,15 +30,17 @@ function slices!(pos, controls, x, y, z, values; colorrange, label)
     return ax, [slider.value for slider in sliders]
 end
 
-# Outlines of the boiled (dashed, T ≥ T0) and coagulated (solid) zones on the vertical slices at the indices ix and iy,
-# from the observables T, the temperature [°C] on the cells x, y, z [µm], and D, the coagulation depth [µm] of each column
-function zone_lines!(ax, x, y, z, T, D, ix, iy, T0)
+# Outlines of the boiled (dashed, T ≥ T0), coagulated (solid) and ablated (dotted) zones on the vertical slices at the
+# indices ix and iy, from the observables T, the temperature [°C] on the cells x, y, z [µm], and D and A, the
+# coagulation and ablation depths [µm] of each column
+function zone_lines!(ax, x, y, z, T, D, A, ix, iy, T0)
     depth(d) = d > 0 ? d : NaN  # breaks the line where the zone does not reach the column
     boiled(i, j) = depth(front_depth(view(T[], i, j, :), z, T0))
     coagulated(i, j) = depth(D[][i, j])
-    for (zone, linestyle) in ((boiled, :dash), (coagulated, :solid))
-        lines!(ax, lift((i, _, _) -> Point3f.(x[i], y, zone.(i, eachindex(y))), ix, T, D); color = :white, linestyle)
-        lines!(ax, lift((j, _, _) -> Point3f.(x, y[j], zone.(eachindex(x), j)), iy, T, D); color = :white, linestyle)
+    ablated(i, j) = depth(A[][i, j])
+    for (zone, linestyle) in ((boiled, :dash), (coagulated, :solid), (ablated, :dot))
+        lines!(ax, lift((i, _...) -> Point3f.(x[i], y, zone.(i, eachindex(y))), ix, T, D, A); color = :white, linestyle)
+        lines!(ax, lift((j, _...) -> Point3f.(x, y[j], zone.(eachindex(x), j)), iy, T, D, A); color = :white, linestyle)
     end
 end
 
@@ -46,12 +48,13 @@ end
     plot_results(res)
 
 Temperature at the probes over time, and the temperature and thermal damage profiles on the beam axis. With a lateral
-extent of the domain also the peak temperature in three slices that sliders move, with the boiled and coagulated
-zones, maps of the delivered fluence and the coagulation depth, and the coagulated volume.
+extent of the domain also the peak temperature in three slices that sliders move, with the boiled, coagulated and
+ablated zones, maps of the delivered fluence and the ablation and coagulation depths, and the ablated and coagulated
+volumes.
 """
 function plot_results(res::SimulationResult)
     lateral = length(res.x) > 1 && length(res.y) > 1
-    fig = Figure(size = (1500, lateral ? 1050 : 480))
+    fig = Figure(size = (1500, lateral ? 1200 : 480))
     z = res.z .* 1e6
     i, j = nearest(res.x, 0), nearest(res.y, 0)
 
@@ -75,15 +78,18 @@ function plot_results(res::SimulationResult)
     ylims!(ax, low = 1e-3)
     hlines!(ax, 0.5, color = :gray, linestyle = :dash)
     vlines!(ax, coagulation_depth(res) * 1e6, color = :red, linestyle = :dash)
+    ablation_depth(res) > 0 && vlines!(ax, ablation_depth(res) * 1e6, color = :black, linestyle = :dot)
 
     lateral || return fig
     x, y = res.x .* 1e6, res.y .* 1e6
     depth = [coagulation_depth(res.Omega[a, b, :], res.z) for a in eachindex(res.x), b in eachindex(res.y)] .* 1e6
-    g = fig[2:3, 1:2]
+    g = fig[2:4, 1:2]
     ax, (ix, iy, _) = slices!(g, g[2, 1:2], x, y, z, res.T_peak; colorrange = extrema(res.T_peak),
                               label = "Peak temperature (°C)")
-    ax.title = "Peak temperature; boiled within the dashed lines, coagulated within the solid lines"
-    zone_lines!(ax, x, y, z, Observable(res.T_peak), Observable(depth), ix, iy, res.tissue.T0)
+    ax.title = "Peak temperature; boiled within the dashed lines, coagulated within the solid lines, ablated above " *
+               "the dotted lines"
+    zone_lines!(ax, x, y, z, Observable(res.T_peak), Observable(depth), Observable(res.ablation_depth .* 1e6), ix, iy,
+                res.tissue.T0)
     probe_markers!(ax, res.probes, (1, 2, 3))
 
     ax = Axis(fig[2, 3][1, 1], xlabel = "x (µm)", ylabel = "y (µm)", aspect = DataAspect(), title = "Delivered fluence")
@@ -91,11 +97,17 @@ function plot_results(res::SimulationResult)
     probe_markers!(ax, res.probes, (1, 2))
     Colorbar(fig[2, 3][1, 2], hm, label = "Fluence (J/cm²)")
 
-    volume = count(>=(0.5), res.Omega) * prod(c[2] - c[1] for c in (res.x, res.y, res.z))
+    volume = sum(res.ablation_depth) * (res.x[2] - res.x[1]) * (res.y[2] - res.y[1])
     ax = Axis(fig[3, 3][1, 1], xlabel = "x (µm)", ylabel = "y (µm)", aspect = DataAspect(),
+              title = "Ablation depth; ablated volume $(round(volume * 1e9, sigdigits = 3)) mm³")
+    hm = heatmap!(ax, x, y, res.ablation_depth .* 1e6, colorrange = (0, max(maximum(res.ablation_depth) * 1e6, 1)))
+    Colorbar(fig[3, 3][1, 2], hm, label = "Ablation depth (µm)")
+
+    volume = count(>=(0.5), res.Omega) * prod(c[2] - c[1] for c in (res.x, res.y, res.z))
+    ax = Axis(fig[4, 3][1, 1], xlabel = "x (µm)", ylabel = "y (µm)", aspect = DataAspect(),
               title = "Coagulation depth; coagulated volume $(round(volume * 1e9, sigdigits = 3)) mm³")
     hm = heatmap!(ax, x, y, depth, colorrange = (0, max(maximum(depth), 1)))
-    Colorbar(fig[3, 3][1, 2], hm, label = "Coagulation depth (µm)")
+    Colorbar(fig[4, 3][1, 2], hm, label = "Coagulation depth (µm)")
     return fig
 end
 
@@ -109,11 +121,12 @@ function timelapse_figure(m::Tissue, x, y, z, probes, t_end, colorrange)
     xs, ys, zs = x .* 1e6, y .* 1e6, z .* 1e6
     T = Observable(fill(Float32(colorrange[1]), length(xs), length(ys), length(zs)))
     D = Observable(zeros(length(xs), length(ys)))
+    A = Observable(zeros(length(xs), length(ys)))
 
     if lateral
         ax, (ix, iy, _) = slices!(fig[1, :], fig[3, :], xs, ys, zs, T; colorrange, label = "Temperature (°C)")
-        ax.title = "Boiling within the dashed lines, coagulated within the solid lines"
-        zone_lines!(ax, xs, ys, zs, T, D, ix, iy, m.T0)
+        ax.title = "Boiling within the dashed lines, coagulated within the solid lines, ablated above the dotted lines"
+        zone_lines!(ax, xs, ys, zs, T, D, A, ix, iy, m.T0)
         probe_markers!(ax, probes, (1, 2, 3))
     else
         i, j = nearest(xs, 0), nearest(ys, 0)
@@ -141,13 +154,14 @@ function timelapse_figure(m::Tissue, x, y, z, probes, t_end, colorrange)
     show! = function (f, t, T_probe)
         T[] = f.T
         D[] = f.coagulation_depth .* 1e6
+        A[] = f.ablation_depth .* 1e6
         k = searchsortedlast(t, f.t)
         for (s, curve) in enumerate(curves)
             curve[] = Point2f.(t[1:k] .* 1e3, T_probe[1:k, s])
         end
         t_now[] = f.t * 1e3
         title[] = "t = $(round(f.t * 1e3, digits = 3)) ms, laser $(f.I0 > 0 ? "on" : "off"), " *
-                  "maximum $(round(maximum(f.T), digits = 1)) °C"
+                  "maximum $(round(maximum(filter(!isnan, f.T)), digits = 1)) °C"
     end
     return fig, show!
 end
@@ -202,6 +216,7 @@ stretched relative to x and y.
 """
 function plot_slices(res::SimulationResult, data = res.T_peak; label = "Peak temperature (°C)")
     fig = Figure(size = (900, 850))
-    slices!(fig[1, 1], fig[2, 1], res.x .* 1e6, res.y .* 1e6, res.z .* 1e6, data; colorrange = extrema(data), label)
+    slices!(fig[1, 1], fig[2, 1], res.x .* 1e6, res.y .* 1e6, res.z .* 1e6, data;
+            colorrange = extrema(filter(!isnan, data)), label)  # NaN is ablated tissue
     return fig
 end

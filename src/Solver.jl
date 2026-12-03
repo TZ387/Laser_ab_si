@@ -37,44 +37,55 @@ function delivered_fluence(l::Laser, n, dt)
     return l.fluence / l.duration * overlap
 end
 
-# A time-lapse frame at time t [s]: the temperature field [°C], in single precision to save memory, the coagulation
-# depth [m] of each column, and the highest intensity [W/m²] on the surface from t on
-const Frame = @NamedTuple{t::Float64, I0::Float64, T::Array{Float32, 3}, coagulation_depth::Matrix{Float64}}
+# A time-lapse frame at time t [s]: the temperature field [°C], in single precision to save memory and NaN where the
+# tissue has been ablated, the coagulation and ablation depths [m] of each column, and the highest intensity [W/m²] on
+# the surface from t on
+const Frame = @NamedTuple{t::Float64, I0::Float64, T::Array{Float32, 3}, coagulation_depth::Matrix{Float64},
+                          ablation_depth::Matrix{Float64}}
 
 struct SimulationResult
-    tissue     :: Tissue
-    x          :: Vector{Float64}             # Lateral cell centres [m]
-    y          :: Vector{Float64}
-    z          :: Vector{Float64}             # Depths of the cell centres [m]
-    fluence    :: Matrix{Float64}             # Fluence delivered to each column [J/m²]
-    t          :: Vector{Float64}             # Times of the probe samples [s]
-    probes     :: Vector{NTuple{3, Float64}}  # Probe positions (x, y, z) [m]
-    T_probe    :: Matrix{Float64}             # Temperature at the probes [°C], (length(t), length(probes))
-    t_snapshot :: Vector{Float64}             # Times of the snapshots [s]
-    T_snapshot :: Array{Float64, 4}           # Temperature fields [°C], (length(x), length(y), length(z), length(t_snapshot))
-    frames     :: Vector{Frame}               # Time-lapse frames, equally spaced in time and at the onset of ablation
-    T_peak     :: Array{Float64, 3}           # Peak temperature of each cell [°C]
-    T          :: Array{Float64, 3}           # Final temperature [°C]
-    Omega      :: Array{Float64, 3}           # Arrhenius damage integral, eq. (10), at the end
-    t_ablation :: Union{Float64, Nothing}     # Onset of ablation (p ≥ σc), where the simulation stops
+    tissue         :: Tissue
+    x              :: Vector{Float64}             # Lateral cell centres [m]
+    y              :: Vector{Float64}
+    z              :: Vector{Float64}             # Depths of the cell centres [m]
+    fluence        :: Matrix{Float64}             # Fluence delivered to each column [J/m²]
+    t              :: Vector{Float64}             # Times of the probe samples [s]
+    probes         :: Vector{NTuple{3, Float64}}  # Probe positions (x, y, z) [m]
+    T_probe        :: Matrix{Float64}             # Temperature at the probes [°C], (length(t), length(probes))
+    t_snapshot     :: Vector{Float64}             # Times of the snapshots [s]
+    T_snapshot     :: Array{Float64, 4}           # Temperature fields [°C], (length(x), length(y), length(z), length(t_snapshot))
+    frames         :: Vector{Frame}               # Time-lapse frames, equally spaced in time, and at a stop_at_ablation
+    T_peak         :: Array{Float64, 3}           # Peak temperature of each cell [°C], also of ablated cells
+    T              :: Array{Float64, 3}           # Final temperature [°C], NaN where the tissue has been ablated
+    Omega          :: Array{Float64, 3}           # Arrhenius damage integral, eq. (10), at the end; ablated cells keep theirs
+    ablation_depth :: Matrix{Float64}             # Depth of the tissue ablated from each column [m]
+    t_ablation     :: Union{Float64, Nothing}     # Onset of ablation (p ≥ σc)
 end
 
-# Temperature of cell I after one explicit time step, in which the fluence F[i, j] is delivered to column (i, j):
-# absorbed laser energy, conduction, cooling of the surface by air at T_air and blood perfusion with blood at T_blood,
-# converted to a temperature rise with eq. (8). Broadcast over the cell indices, so the same code runs on the CPU and
-# the GPU. Ghost cells equal to the edge cell make the sides and, apart from the air, the surface insulated; at the
-# bottom the thermal gradient is extrapolated into the depth.
-Base.@propagate_inbounds function stepped_temperature(T, I, m::Tissue, F, absorbed, g_x, g_y, g_z, g_air, T_air,
-                                                      g_blood, T_blood)
+# Temperature of the neighbour (i, j, k) of a cell at Ti, or Ti, which stops the heat flow, when it has been ablated.
+# The check costs a quarter of the step, so it is made only once some tissue has been ablated.
+Base.@propagate_inbounds neighbour(T, _, i, j, k, ::Val{false}) = T[i, j, k]
+Base.@propagate_inbounds neighbour(T, Ti, i, j, k, ::Val{true}) = (Tn = T[i, j, k]; ifelse(isnan(Tn), Ti, Tn))
+
+# Temperature of cell I after one explicit time step, in which the fluence F[i, j] is delivered to column (i, j), whose
+# top s[i, j, 1] cells have been ablated: absorbed laser energy, conduction, cooling of the surface by air at T_air and
+# blood perfusion with blood at T_blood, converted to a temperature rise with eq. (8). Broadcast over the cell indices,
+# so the same code runs on the CPU and the GPU. Ghost cells equal to the edge cell make the sides and, apart from the
+# air, the surface insulated, and so are the faces to ablated cells; at the bottom the thermal gradient is
+# extrapolated into the depth. Ablated cells, NaN, stay NaN.
+Base.@propagate_inbounds function stepped_temperature(T, I, m::Tissue, F, s, absorbed, g_x, g_y, g_z, g_air, T_air,
+                                                      g_blood, T_blood, ablated)
     nx, ny, nz = size(T)
     i, j, k = Tuple(I)
     Ti = T[I]
-    T_down = k < nz ? T[i, j, k + 1] : 2Ti - T[i, j, nz - 1]
-    ΔQ = F[i, j] * absorbed[k] +                                             # [J/m³]
-         g_x * (T[max(i - 1, 1), j, k] - 2Ti + T[min(i + 1, nx), j, k]) +
-         g_y * (T[i, max(j - 1, 1), k] - 2Ti + T[i, min(j + 1, ny), k]) +
-         g_z * (T[i, j, max(k - 1, 1)] - 2Ti + T_down) -
-         (k == 1 ? g_air * (Ti - T_air) : 0.0) -
+    ℓ = k - s[i, j, 1]  # layer below the surface, which ablation moves down
+    Base.@propagate_inbounds nb(a, b, c) = neighbour(T, Ti, a, b, c, ablated)
+    T_down = k < nz ? T[i, j, k + 1] : 2Ti - nb(i, j, nz - 1)
+    ΔQ = F[i, j] * absorbed[max(ℓ, 1)] +                                     # [J/m³]
+         g_x * (nb(max(i - 1, 1), j, k) - 2Ti + nb(min(i + 1, nx), j, k)) +
+         g_y * (nb(i, max(j - 1, 1), k) - 2Ti + nb(i, min(j + 1, ny), k)) +
+         g_z * (nb(i, j, max(k - 1, 1)) - 2Ti + T_down) -
+         (ℓ == 1 ? g_air * (Ti - T_air) : 0.0) -
          g_blood[k] * (Ti - T_blood)
     return Ti + ΔQ / (m.rho * effective_heat_capacity(m, Ti))
 end
@@ -99,8 +110,8 @@ unfold(A, dims, on) = on ? cat(reverse(A; dims), A; dims) : A
 """
     run_simulation(tissue, laser; t_end, dt, Lz, nz, Lx = 0.0, Ly = 0.0, nx = 1, ny = 1, beam = (x, y) -> 1.0,
                    T_initial = 36.0, h_air = 0.0, T_air = T_initial, perfusion = 0.0, T_blood = T_initial,
-                   probes = [], snapshots = [], record_every = 1, live = false, frames = live ? 100 : 0,
-                   use_gpu = false)
+                   stop_at_ablation = false, probes = [], snapshots = [], record_every = 1, live = false,
+                   frames = live ? 100 : 0, use_gpu = false)
     run_simulation(tissue, [laser1 => beam1, laser2 => beam2, ...]; kwargs...)
 
 Simulate the temperature field from `t = 0` to `t_end` [s] with time step `dt` [s] in a box of `Lx` × `Ly` ×
@@ -113,13 +124,17 @@ Several beams, each with its own intensity and profile, are given as an array of
 of `laser`; their intensities add up. The surface loses heat to the air at `T_air` [°C] with the heat transfer
 coefficient `h_air` [W/(m²·K)]: 0 for an insulated surface, `Inf` for one held at `T_air`. Blood at `T_blood`
 [°C] perfuses the tissue at the rate `perfusion` [1/s], a number or a function of the depth [m], and takes up
-heat at `perfusion` ρ_b c_b (T - `T_blood`) per unit volume (Pennes). The sides of the box are insulated. When every beam is symmetric about `x = 0` or `y = 0`, the box is simulated on one half of an even
-number of cells, which the insulated side mirrors, and the results are mirrored back. The simulation stops at the
-onset of ablation. The temperature at
-the `probes`, given as depths [m] on the beam axis or as points `(x, y, z)` [m], is recorded every
-`record_every` steps, and the whole field at the `snapshots` times [s]. `frames` time-lapse frames are recorded
-at equal intervals, for `plot_timelapse`; with `live = true` they are also shown during the run. With
-`use_gpu = true` the time loop runs on an NVIDIA GPU with CUDA.jl; the results are ordinary arrays either way.
+heat at `perfusion` ρ_b c_b (T - `T_blood`) per unit volume (Pennes). The sides of the box are insulated. When
+every beam is symmetric about `x = 0` or `y = 0`, the box is simulated on one half of an even number of cells,
+which the insulated side mirrors, and the results are mirrored back. A cell that reaches the ablation temperature
+is ablated together with the cells above it, which takes their heat away; the light then enters the tissue at the
+new surface. With `stop_at_ablation = true` the simulation stops at the onset of ablation instead. The
+temperature at the `probes`, given as depths [m] on the beam axis or as points `(x, y, z)` [m], is recorded every
+`record_every` steps, and the whole field at the `snapshots` times [s]; both are NaN in ablated tissue, and a probe
+also next to it.
+`frames` time-lapse frames are recorded at equal intervals, for `plot_timelapse`; with `live = true` they are also
+shown during the run. With `use_gpu = true` the time loop runs on an NVIDIA GPU with CUDA.jl; the results are
+ordinary arrays either way.
 """
 function run_simulation(m::Tissue, l; use_gpu = false, kwargs...)
     use_gpu && !CUDA.functional() && error("use_gpu = true, but CUDA.jl found no usable NVIDIA GPU")
@@ -128,8 +143,8 @@ end
 
 function run_simulation(m::Tissue, l, ::Type{A}; t_end, dt, Lz, nz, Lx = 0.0, Ly = 0.0, nx = 1, ny = 1,
                         beam = (x, y) -> 1.0, T_initial = 36.0, h_air = 0.0, T_air = T_initial,
-                        perfusion = 0.0, T_blood = T_initial, probes = Float64[], snapshots = Float64[],
-                        record_every = 1, live = false, frames = live ? 100 : 0) where {A}
+                        perfusion = 0.0, T_blood = T_initial, stop_at_ablation = false, probes = Float64[],
+                        snapshots = Float64[], record_every = 1, live = false, frames = live ? 100 : 0) where {A}
     dx, dy, dz = Lx / nx, Ly / ny, Lz / nz
     h_eff = 1 / (1 / h_air + dz / (2 * m.k))  # the air in series with the upper half of the surface cell
     dt_max = m.rho * (m.w * m.cw + (1 - m.w) * m.cs) /  # eq. (13) in 3D; a single cell across has no conduction,
@@ -176,8 +191,12 @@ function run_simulation(m::Tissue, l, ::Type{A}; t_end, dt, Lz, nz, Lx = 0.0, Ly
     F = A(zeros(length(ix), length(iy)))  # fluence delivered to each column in a step [J/m²]
     F_beam = zeros(length(beams))         # and by each beam, at its peak
     F_total = zero(F_beam)
+    s = A(zeros(Int, length(ix), length(iy), 1))  # number of ablated cells at the top of each column
+    layer = A(reshape(collect(1:nz), 1, 1, nz))
+    ablated() = mirror(Array(s)[:, :, 1] .* dz)   # depth of the tissue ablated from each column [m]
     t_rec, T_rec, t_snap, T_snap, frame_list = Float64[], Float64[], Float64[], Float64[], Frame[]
     t_ablation = nothing
+    any_ablated = false
     js = jf = 1
     for n in 0:nsteps
         t = n * dt
@@ -186,8 +205,15 @@ function run_simulation(m::Tissue, l, ::Type{A}; t_end, dt, Lz, nz, Lx = 0.0, Ly
         for b in eachindex(F_beam)
             F_beam[b] == 0 || (F .+= F_beam[b] .* view(P, :, :, b))
         end
-        ablating = maximum(T) >= T_abl
-        if n % record_every == 0 || n == nsteps || ablating
+        ablating = any(>=(T_abl), T)  # ablated cells are NaN and never count
+        ablating && t_ablation === nothing && (t_ablation = t)
+        stop = ablating && stop_at_ablation
+        if ablating && !stop  # ablate the cells at the ablation temperature, with all cells above them
+            s .= max.(s, maximum(ifelse.(T .>= T_abl, layer, 0), dims = 3))
+            T .= ifelse.(layer .<= s, NaN, T)
+            any_ablated = true
+        end
+        if n % record_every == 0 || n == nsteps || stop
             push!(t_rec, t)
             append!(T_rec, Array(vec(sum(probe_w .* T[probe_i], dims = (1, 2, 3)))) .- T_K)
         end
@@ -196,33 +222,35 @@ function run_simulation(m::Tissue, l, ::Type{A}; t_end, dt, Lz, nz, Lx = 0.0, Ly
             append!(T_snap, Array(T) .- T_K)
             js += 1
         end
-        if jf <= frames && frame_steps[jf] <= n || ablating && frames > 0
+        if jf <= frames && frame_steps[jf] <= n || stop && frames > 0
             Ω = Array(Omega)
             depth = [coagulation_depth(view(Ω, i, j, :), z) for i in axes(Ω, 1), j in axes(Ω, 2)]
-            push!(frame_list, (t = t, I0 = maximum(F) / dt, T = mirror(Float32.(Array(T) .- T_K)), coagulation_depth = mirror(depth)))
+            push!(frame_list, (t = t, I0 = maximum(F) / dt, T = mirror(Float32.(Array(T) .- T_K)),
+                               coagulation_depth = mirror(depth), ablation_depth = ablated()))
             show_frame(frame_list[end], t_rec, permutedims(reshape(T_rec, length(probes), length(t_rec))))
             while jf <= frames && frame_steps[jf] <= n
                 jf += 1
             end
         end
-        if ablating
-            t_ablation = t
-            break
-        end
-        n == nsteps && break
+        (stop || n == nsteps) && break
 
         F_total .+= F_beam
-        T_new .= stepped_temperature.(Ref(T), CartesianIndices(T), Ref(m), Ref(F), Ref(absorbed), g_x, g_y, g_z,
-                                      g_air, T_air + T_K, Ref(g_blood), T_blood + T_K)
+        T_new .= stepped_temperature.(Ref(T), CartesianIndices(T), Ref(m), Ref(F), Ref(s), Ref(absorbed), g_x, g_y,
+                                      g_z, g_air, T_air + T_K, Ref(g_blood), T_blood + T_K, Val(any_ablated))
         T, T_new = T_new, T
-        Omega .+= m.A .* exp.(-Ea_R ./ T) .* dt
-        T_peak .= max.(T_peak, T)
+        if any_ablated  # ablated cells keep their damage
+            Omega .+= ifelse.(isnan.(T), 0.0, m.A .* exp.(-Ea_R ./ T) .* dt)
+        else
+            Omega .+= m.A .* exp.(-Ea_R ./ T) .* dt
+        end
+        T_peak .= ifelse.(T .> T_peak, T, T_peak)  # the maximum, which ablated cells keep
     end
 
     return SimulationResult(m, x, y, z, sum(F_total[b] .* profiles[:, :, b] for b in eachindex(beams)), t_rec, probes,
                             permutedims(reshape(T_rec, length(probes), length(t_rec))), t_snap,
                             mirror(reshape(T_snap, size(T)..., length(t_snap))), frame_list,
-                            mirror(Array(T_peak) .- T_K), mirror(Array(T) .- T_K), mirror(Array(Omega)), t_ablation)
+                            mirror(Array(T_peak) .- T_K), mirror(Array(T) .- T_K), mirror(Array(Omega)),
+                            ablated(), t_ablation)
 end
 
 """
@@ -235,7 +263,8 @@ of the last pulse or of the intensity vector, and must be given for an intensity
 go to `run_simulation`.
 """
 function ablation_threshold(m::Tissue, l; tol = 1.0, dt, t_end = irradiation_end(l, dt), kwargs...)
-    ablates(F) = run_simulation(m, with_fluence(l, F, dt, t_end); t_end, dt, kwargs...).t_ablation !== nothing
+    ablates(F) = run_simulation(m, with_fluence(l, F, dt, t_end); t_end, dt, stop_at_ablation = true,
+                                kwargs...).t_ablation !== nothing
     lo, hi = 0.0, 1e4
     while !ablates(hi)
         lo, hi = hi, 2hi
@@ -254,8 +283,11 @@ function with_fluence(I, F, dt, t_end)
     return I isa AbstractVector ? s .* I : t -> s * I(t)
 end
 
+# Depth [m] of the tissue ablated from the column nearest to (x, y), by default the beam axis
+ablation_depth(res::SimulationResult; x = 0.0, y = 0.0) = res.ablation_depth[nearest(res.x, x), nearest(res.y, y)]
+
 # Depth [m] at which the damage integral drops to Ω = 0.5 in the column nearest to (x, y), by default the beam axis,
-# interpolated in log Ω; 0 when the surface is not coagulated
+# interpolated in log Ω; 0 when the surface is not coagulated. Ablated tissue, which keeps its damage, counts.
 function coagulation_depth(res::SimulationResult; x = 0.0, y = 0.0)
     Ω = res.Omega[nearest(res.x, x), nearest(res.y, y), :]
     Ω[end] >= 0.5 && @warn "The whole domain is coagulated; increase the depth"
@@ -266,10 +298,12 @@ end
 coagulation_depth(Ω::AbstractVector, z) = front_depth(Ω, z, 0.5, log)
 
 # Depth at which the values v of a column at the depths z fall below the level, interpolated linearly in f(v);
-# 0 when v[1] is below the level, and the bottom when no value is
+# 0 when v[1] is below the level, and the bottom when no value is. NaN, ablated tissue, counts as above the level,
+# and when the values below the ablated cells are not, the front is the bottom of the crater.
 function front_depth(v, z, level, f = identity)
     v[1] < level && return 0.0
-    i = findlast(>=(level), v)
+    i = findlast(x -> !(x < level), v)
     i == length(v) && return z[end]
+    isnan(v[i]) && return (z[i] + z[i + 1]) / 2
     return z[i] + (z[i + 1] - z[i]) * (f(v[i]) - f(level)) / (f(v[i]) - f(v[i + 1]))
 end

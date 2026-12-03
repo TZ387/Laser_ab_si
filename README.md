@@ -6,7 +6,7 @@ The current version implements the thermo-mechanical model of
 
 > B. Majaron, P. Plestenjak, M. Lukač: *Thermo-mechanical laser ablation of soft biological tissue: modeling the micro-explosions*, Appl. Phys. B **69**, 71–80 (1999)
 
-for Er:YAG irradiation of human skin: heat diffusion, the micro-explosion equation of state of tissue water, Arrhenius thermal damage, and the onset of ablation. The paper's model is one-dimensional; here it is extended to three dimensions, for beams of any lateral profile, with the 1D model as a special case. The absorption coefficient is constant and tissue is not removed yet; the simulation stops at the onset of ablation, as in the paper.
+for Er:YAG irradiation of human skin: heat diffusion, the micro-explosion equation of state of tissue water, Arrhenius thermal damage, and the onset of ablation. The paper's model is one-dimensional; here it is extended to three dimensions, for beams of any lateral profile, with the 1D model as a special case. The absorption coefficient is constant. The paper stops at the onset of ablation; here the ablated tissue is removed and the simulation goes on, or it stops at the onset, as in the paper.
 
 ## Model
 
@@ -70,7 +70,7 @@ The total is $\Delta Q = \Delta Q^{\rm abs} + \Delta Q^{\rm cond} + \Delta Q^{\r
 
 The temperature rise of a cell is its heat input divided by its heat capacity, $\Delta T = \Delta Q / (\rho c)$. The scheme is explicit: $\Delta Q$ is computed for all cells from the temperatures at the start of the step, and then all cells are updated together. The loop starts with every cell at `T_initial` and repeats the following at each time $t = n\Delta t$ until `t_end`:
 
-1. **Record.** The probe temperatures are saved every `record_every` steps and at the last step. A probe is a point $(x, y, z)$, or a depth on the beam axis $x = y = 0$. Its temperature is interpolated linearly between the cell centres in each direction; beyond the outermost centres, e.g. at $z = 0$, it takes the value of the outermost cell. The whole temperature field is saved when $t$ reaches a snapshot time. With `frames` > 0, time-lapse frames are saved at that many equally spaced times from 0 to `t_end`, and at the onset of ablation: the whole temperature field, in single precision, and the coagulation depth of each column.
+1. **Record.** The probe temperatures are saved every `record_every` steps and at the last step. A probe is a point $(x, y, z)$, or a depth on the beam axis $x = y = 0$. Its temperature is interpolated linearly between the cell centres in each direction; beyond the outermost centres, e.g. at $z = 0$, it takes the value of the outermost cell. The whole temperature field is saved when $t$ reaches a snapshot time. With `frames` > 0, time-lapse frames are saved at that many equally spaced times from 0 to `t_end`, and at the onset of ablation when the simulation stops there: the whole temperature field, in single precision, and the coagulation and ablation depths of each column.
 2. **Heat input.** Compute $F_{\rm step}$ and $\Delta Q$ for every cell.
 3. **Temperature update.** $T \leftarrow T + \Delta Q / (\rho c)$ in every cell.
 4. **Damage and peak temperature.** With the new temperatures, advance the damage integral (see Thermal damage below) and the peak temperature of each cell.
@@ -96,7 +96,7 @@ where $R$ is the molar gas constant. Tissue counts as coagulated where $\Omega \
 
 ### 2. Evaporation and the onset of ablation (Majaron et al.)
 
-Part 1 treats the tissue water as if it never boiled. Majaron et al. add a microscopic model of the tissue water above 100 °C. In the code it changes two things: the heat capacity in the temperature update, and a stop at the onset of ablation.
+Part 1 treats the tissue water as if it never boiled. Majaron et al. add a microscopic model of the tissue water above 100 °C. In the code it changes two things: the heat capacity in the temperature update, and the onset of ablation, after which the code removes the ablated tissue, which the paper does not.
 
 #### Physical picture
 
@@ -140,22 +140,35 @@ In the time loop, the temperature update (step 3 of Part 1) becomes $T \leftarro
 
 #### Onset of ablation
 
-Ablation starts when $p$ reaches $\sigma_c$. Because $p$ increases monotonically with $T$, this happens when $T$ reaches the ablation temperature $T_{ab}$, the solution of $p(T_{ab}) = \sigma_c$. The code finds $T_{ab}$ once, by bisection (`ablation_temperature`; 265 °C for skin). After recording, every step checks whether any cell has $T \ge T_{ab}$. If one does, the run stops and returns the current time as `t_ablation`. Removing the ablated tissue is not modelled yet.
+Ablation starts when $p$ reaches $\sigma_c$. Because $p$ increases monotonically with $T$, this happens when $T$ reaches the ablation temperature $T_{ab}$, the solution of $p(T_{ab}) = \sigma_c$. The code finds $T_{ab}$ once, by bisection (`ablation_temperature`; 265 °C for skin). At the start of every step it checks whether any cell has $T \ge T_{ab}$. The first time one does is the onset of ablation, `t_ablation`. With `stop_at_ablation = true` the run stops there, as in the paper, whose program "can not" treat the ablation itself; otherwise the ablated tissue is removed.
+
+#### Removal of ablated tissue
+
+This goes beyond the paper. A cell that reaches $T_{ab}$ is ablated, together with all cells above it in its column, which its micro-explosions blow off. With an insulated surface the hottest cell, and so the first to be ablated, is always the surface cell; the cells above matter only when the surface is cooled and the hottest point lies deeper. Ablated cells take all their heat with them, about 0.93 J/mm³ from 36 °C at $T_{ab}$ (Fig. 3), and take no further part:
+
+- The light enters at the new surface. In a column whose top $s$ cells are ablated, cell $\ell$ absorbs $F_{\rm step}\, f_{ij}\, a_{\ell - s}$, and the air cools cell $s + 1$.
+- The face of a remaining cell towards an ablated one is insulated, like the surface, so the floor and the walls of the crater are insulated.
+- Perfusion stays with the tissue layers, which do not move.
+
+While the tissue is ablated, its surface thus stays at $T_{ab}$. Cells are ablated whole, so the crater depth is resolved to $\Delta z$, and $\Delta z$ must resolve the absorption depth $1/\mu$ for the surface to reach $T_{ab}$ at all: a cell of 0.1 mm never does. Ablated cells are NaN in the temperature fields and in the probes in or next to them, while they keep the peak temperature and the damage $\Omega$ they reached, as they were coagulated before they were ablated.
+
+The ablated material does not absorb the light that follows it (plume shielding), and recoil and other mechanical effects, as well as the drop of the absorption coefficient as the water heats up and dries out, are not modelled. Without conduction, the model ablates 1 mm³ of tissue with 0.93 J (the paper: 0.89 J/mm³), about 11 µm per J/cm² above the threshold, and conduction changes this little. The measured specific heat of ablation of skin is 1.5 J/mm³ or higher, which the paper attributes to heat diffusion and to the changing absorption coefficient. The model therefore probably ablates too deep, and leaves too little heat in the tissue.
 
 #### Complete time step
 
 With both parts together, the loop does the following at each time $t = n\Delta t$:
 
-1. **Record** the probes and snapshots, as in Part 1, and also at the onset of ablation.
-2. **Stop** if any cell has $T \ge T_{ab}$ (returning `t_ablation` = $t$), or if $t$ = `t_end`.
-3. **Heat input**: $\Delta Q = \Delta Q^{\rm abs} + \Delta Q^{\rm cond} + \Delta Q^{\rm air} + \Delta Q^{\rm perf}$ for every cell, with the ghost values at the boundaries.
+1. **Ablation**: if any cell has $T \ge T_{ab}$, the first time gives `t_ablation`. With `stop_at_ablation = true` the run records the probes and a frame and stops; otherwise these cells and all cells above them are ablated.
+2. **Record** the probes and snapshots, as in Part 1, and stop if $t$ = `t_end`.
+3. **Heat input**: $\Delta Q = \Delta Q^{\rm abs} + \Delta Q^{\rm cond} + \Delta Q^{\rm air} + \Delta Q^{\rm perf}$ for every remaining cell, with the ghost values at the boundaries and towards ablated cells.
 4. **Temperature update**: $T \leftarrow T + \Delta Q / (\rho\, c_{\rm eff}(T))$.
-5. **Damage and peak temperature**: $\Omega \leftarrow \Omega + A\, e^{-E_a/(R T)}\,\Delta t$, and update the peak temperature of each cell.
+5. **Damage and peak temperature**: $\Omega \leftarrow \Omega + A\, e^{-E_a/(R T)}\,\Delta t$, and update the peak temperature of each remaining cell.
 
 ### Quantities derived from runs
 
-- **Coagulation depth** (`coagulation_depth`): the depth at which $\Omega$ drops through 0.5 in the column nearest to a lateral position, by default the beam axis $x = y = 0$, interpolated linearly in $\log\Omega$ between cell centres. It is 0 if the surface cell has $\Omega < 0.5$.
-- **Ablation threshold** (`ablation_threshold`): the lowest peak fluence at which ablation starts for a given temporal shape of the intensity and beam profile. For a `Laser` it is the fluence of one pulse. A function or a vector is scaled, and the threshold is the fluence delivered up to `t_end`. Each trial runs only until `t_end`, which defaults to the end of the last pulse or of the vector and must be given for a function. Later times are not needed, because without a heat source the maximum temperature can only fall. Starting from 1 J/cm², the fluence is doubled until ablation occurs and then bisected down to `tol` (default 1 J/m², i.e. 10⁻⁴ J/cm²).
+- **Coagulation depth** (`coagulation_depth`): the depth at which $\Omega$ drops through 0.5 in the column nearest to a lateral position, by default the beam axis $x = y = 0$, interpolated linearly in $\log\Omega$ between cell centres. It is measured from the original surface, and ablated tissue counts as coagulated. It is 0 if the surface cell has $\Omega < 0.5$.
+- **Ablation depth** (`ablation_depth`): the depth of the tissue ablated from the column nearest to a lateral position, by default the beam axis; `res.ablation_depth` holds it for every column.
+- **Ablation threshold** (`ablation_threshold`): the lowest peak fluence at which ablation starts for a given temporal shape of the intensity and beam profile. For a `Laser` it is the fluence of one pulse. A function or a vector is scaled, and the threshold is the fluence delivered up to `t_end`. Each trial stops at the onset of ablation (`stop_at_ablation = true`) or at `t_end`, which defaults to the end of the last pulse or of the vector and must be given for a function. Later times are not needed, because without a heat source the maximum temperature can only fall. Starting from 1 J/cm², the fluence is doubled until ablation occurs and then bisected down to `tol` (default 1 J/m², i.e. 10⁻⁴ J/cm²).
 
 ### Notes on the implementation
 
@@ -190,7 +203,7 @@ ablation_threshold(tissue, laser; dt = 1e-6, Lz = 200e-6, nz = 400)       # [J/m
 plot_results(res)
 ```
 
-`run_simulation` returns the probe temperatures over time, the temperature fields at the snapshot times, the peak temperature and final damage `Ω` in each cell, and the time at which ablation starts (`nothing` if it does not). The fields are arrays indexed by (x, y, z), with the cell centres in `res.x`, `res.y` and `res.z`.
+`run_simulation` returns the probe temperatures over time, the temperature fields at the snapshot times, the peak temperature and final damage `Ω` in each cell, the depth of the tissue ablated from each column, and the time at which ablation starts (`nothing` if it does not). Ablated tissue is NaN in the temperatures. With `stop_at_ablation = true` the simulation stops at the onset of ablation, as in the paper. The fields are arrays indexed by (x, y, z), with the cell centres in `res.x`, `res.y` and `res.z`.
 
 Without a beam profile, `run_simulation` computes one column on the axis of a uniform beam, the 1D model of the paper, as above. A lateral profile is given as `beam`, together with the lateral size of the box, `Lx` and `Ly`, and its numbers of cells, `nx` and `ny`. It is one of `gaussian`, `super_gaussian`, `flat_top` and `rectangle`, or any function of the position relative to the beam axis with maximum 1, such as an array of microbeams:
 
@@ -227,7 +240,7 @@ res = run_simulation(tissue, laser; h_air = 10.0,
 
 `T_air` and `T_blood` default to `T_initial`, so that the uniform initial temperature is steady and the air and the blood take up only the heat from the laser. Below 100 °C the model is linear, and the real temperature before the treatment, which is not uniform, adds to the result. With `T_air` or `T_blood` different from `T_initial` the temperature also changes without the laser.
 
-`plot_results` shows the probe temperatures and the temperature and damage profiles on the beam axis. For a 3D run it adds the peak temperature in three orthogonal slices, which sliders move through the domain, with the boiled (above 100 °C) and coagulated zones outlined on the vertical slices and the probe positions marked; maps of the delivered fluence and the coagulation depth; and the coagulated volume. With `frames = 100`, `run_simulation` also records a time-lapse of the whole temperature field, which `plot_timelapse(res)` shows in the same kind of slices, with the zones that are boiling and coagulated at each time, and replays with a time slider and a play button; `plot_timelapse(res; file = "timelapse.mp4")` also saves it as a video. A frame takes 4 bytes per cell, 0.6 MB in Example 5, so large grids need fewer frames. With `live = true` the time-lapse is shown during the run. `plot_slices(res, data)` shows such slices of any 3D field, by default the peak temperature, or e.g. the fractional damage `1 .- exp.(-res.Omega)`.
+`plot_results` shows the probe temperatures and the temperature and damage profiles on the beam axis. For a 3D run it adds the peak temperature in three orthogonal slices, which sliders move through the domain, with the boiled (above 100 °C), coagulated and ablated zones outlined on the vertical slices and the probe positions marked; maps of the delivered fluence and the ablation and coagulation depths; and the ablated and coagulated volumes. With `frames = 100`, `run_simulation` also records a time-lapse of the whole temperature field, which `plot_timelapse(res)` shows in the same kind of slices, with the zones that are boiling, coagulated and ablated at each time and the ablated tissue left out, and replays with a time slider and a play button; `plot_timelapse(res; file = "timelapse.mp4")` also saves it as a video. A frame takes 4 bytes per cell, 0.6 MB in Example 5, so large grids need fewer frames. With `live = true` the time-lapse is shown during the run. `plot_slices(res, data)` shows such slices of any 3D field, by default the peak temperature, or e.g. the fractional damage `1 .- exp.(-res.Omega)`.
 
 Instead of a `Laser`, `run_simulation` and `ablation_threshold` accept any temporal shape of the intensity [W/m²]: a function of time, such as `t -> t < 300e-6 ? 2e7 : 0.0`, or a vector whose element `n` is the intensity from `(n - 1)dt` to `n dt`, zero after its end (Example 4). For a function, `ablation_threshold` needs `t_end`, the end of the irradiation.
 
