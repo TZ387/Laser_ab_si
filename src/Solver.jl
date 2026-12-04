@@ -62,7 +62,7 @@ struct SimulationResult
 end
 
 # Temperature of the neighbour (i, j, k) of a cell at Ti, or Ti, which stops the heat flow, when it has been ablated.
-# The check costs a quarter of the step, so it is made only once some tissue has been ablated.
+# The check costs a sixth of the step, so it is made only once some tissue has been ablated.
 Base.@propagate_inbounds neighbour(T, _, i, j, k, ::Val{false}) = T[i, j, k]
 Base.@propagate_inbounds neighbour(T, Ti, i, j, k, ::Val{true}) = (Tn = T[i, j, k]; ifelse(isnan(Tn), Ti, Tn))
 
