@@ -1,9 +1,8 @@
-# Tissue properties. Defaults are human skin from Majaron et al., Appl. Phys. B 69, 71 (1999), Table 1.
-# The water, vapour and blood properties at the end are not given in the paper; those of blood are from the IT'IS
-# Foundation tissue database. The absorption coefficient is a number or a function μ(T) of the temperature [°C].
+# Tissue properties. Defaults are human skin from Majaron et al., Appl. Phys. B 69, 71 (1999), Table 1, except the
+# water, vapour and blood properties at the end; those of blood are from the IT'IS Foundation tissue database.
 Base.@kwdef struct Tissue{M}
     w       :: Float64 = 0.70      # Water content (mass fraction)
-    mu      :: M       = 300e3     # Absorption coefficient [1/m]
+    mu      :: M       = 300e3     # Absorption coefficient [1/m], or a function of the temperature [°C]
     rho     :: Float64 = 1100.0    # Average density [kg/m³]
     k       :: Float64 = 0.42      # Thermal conductivity [W/(m·K)]
     cs      :: Float64 = 1700.0    # Specific heat of the solid component [J/(kg·K)]

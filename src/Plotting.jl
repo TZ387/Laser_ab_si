@@ -11,9 +11,8 @@ function probe_markers!(ax, probes, dims)
     text!(ax, points, text = string.(eachindex(probes)), color = :red, overdraw = true)
 end
 
-# Three orthogonal slices through the field `values`, an array or an observable, on the cell centres x, y, z [µm], in a
-# 3D axis at pos[1, 1] with a colour bar at pos[1, 2], and sliders at controls to move them. The depth is stretched
-# relative to x and y. Returns the axis and the indices of the slices, as observables.
+# Three orthogonal slices through `values`, an array or an observable, on the cell centres x, y, z [µm], with sliders
+# at controls to move them. Returns the axis and the slice indices, as observables.
 function slices!(pos, controls, x, y, z, values; colorrange, label)
     ax = Axis3(pos[1, 1], xlabel = "x (µm)", ylabel = "y (µm)", zlabel = "Depth (µm)", zreversed = true,
                protrusions = (70, 30, 30, 30))  # room for the depth label
@@ -30,9 +29,8 @@ function slices!(pos, controls, x, y, z, values; colorrange, label)
     return ax, [slider.value for slider in sliders]
 end
 
-# Outlines of the boiled (dashed, T ≥ T0), coagulated (solid) and ablated (dotted) zones on the vertical slices at the
-# indices ix and iy, from the observables T, the temperature [°C] on the cells x, y, z [µm], and D and A, the
-# coagulation and ablation depths [µm] of each column
+# Outlines of the boiled (dashed), coagulated (solid) and ablated (dotted) zones on the vertical slices ix and iy, from
+# the observables T [°C], and D and A, the coagulation and ablation depths [µm] of each column
 function zone_lines!(ax, x, y, z, T, D, A, ix, iy, T0)
     depth(d) = d > 0 ? d : NaN  # breaks the line where the zone does not reach the column
     boiled(i, j) = depth(front_depth(view(T[], i, j, :), z, T0))
@@ -111,9 +109,8 @@ function plot_results(res::SimulationResult)
     return fig
 end
 
-# Time-lapse figure of a run on the cells x, y, z with the given probes, up to t_end, with a fixed colour range.
-# Returns the figure and a function show!(frame, t, T_probe) that draws a frame and the probe temperatures T_probe,
-# recorded at the times t, up to the time of the frame.
+# Time-lapse figure with a fixed colour range. Returns it and show!(frame, t, T_probe), which draws the frame and the
+# probe temperatures T_probe, recorded at the times t, up to the frame.
 function timelapse_figure(m::Tissue, x, y, z, probes, t_end, colorrange)
     lateral = length(x) > 1 && length(y) > 1
     fig = Figure(size = (1200, lateral ? 1050 : 750))

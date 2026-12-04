@@ -37,9 +37,8 @@ function delivered_fluence(l::Laser, n, dt)
     return l.fluence / l.duration * overlap
 end
 
-# A time-lapse frame at time t [s]: the temperature field [°C], in single precision to save memory and NaN where the
-# tissue has been ablated, the coagulation and ablation depths [m] of each column, and the highest intensity [W/m²] on
-# the surface from t on
+# Time-lapse frame at t [s], with the temperature [°C] in single precision to save memory, the depths [m] of each
+# column and the peak intensity [W/m²] in the next step
 const Frame = @NamedTuple{t::Float64, I0::Float64, T::Array{Float32, 3}, coagulation_depth::Matrix{Float64},
                           ablation_depth::Matrix{Float64}}
 
@@ -73,12 +72,9 @@ Base.@propagate_inbounds absorbed(passed::AbstractArray{<:Any, 3}, dz, i, j, k, 
     ((k > 1 ? passed[i, j, k - 1] : 1.0) - passed[i, j, k]) / dz
 Base.@propagate_inbounds absorbed(per_layer::AbstractVector, _, _, _, _, ℓ) = per_layer[max(ℓ, 1)]
 
-# Temperature of cell I after one explicit time step, in which the fluence F[i, j] is delivered to column (i, j), whose
-# top s[i, j, 1] cells have been ablated: absorbed laser energy, conduction, cooling of the surface by air at T_air and
-# blood perfusion with blood at T_blood, converted to a temperature rise with eq. (8). Broadcast over the cell indices,
-# so the same code runs on the CPU and the GPU. Ghost cells equal to the edge cell make the sides and, apart from the
-# air, the surface insulated, and so are the faces to ablated cells; at the bottom the thermal gradient is
-# extrapolated into the depth. Ablated cells, NaN, stay NaN.
+# Temperature of cell I after one explicit time step, eq. (8), with the fluence F[i, j] entering column (i, j) below
+# its s[i, j, 1] ablated cells. Ghost cells equal to the cell insulate the sides, the surface apart from the air, and
+# the faces to ablated cells, which stay NaN; at the bottom the gradient is extrapolated.
 Base.@propagate_inbounds function stepped_temperature(T, I, m::Tissue, F, s, light, dz, g_x, g_y, g_z, g_air, T_air,
                                                       g_blood, T_blood, ablated)
     nx, ny, nz = size(T)
@@ -96,9 +92,8 @@ Base.@propagate_inbounds function stepped_temperature(T, I, m::Tissue, F, s, lig
     return Ti + ΔQ / (m.rho * effective_heat_capacity(m, Ti))
 end
 
-# Fraction of the light entering a column that passes the bottom of each cell, by Beer's law with the absorption
-# coefficient at the temperature of each cell, T [K], interpolated in μ_table, which tabulates it from T_lo in steps of
-# ΔT. Ablated cells, NaN, are transparent. τ is work space.
+# Fraction of the light passing the bottom of each cell, by Beer's law with μ at the cell's temperature T [K],
+# interpolated in μ_table from T_lo in steps of ΔT; ablated cells, NaN, are transparent. τ is work space.
 function transmission!(passed, τ, T, μ_table, T_lo, ΔT, dz)
     τ .= ifelse.(isnan.(T), 0.0, lookup.(Ref(μ_table), (T .- T_lo) ./ ΔT .+ 1) .* dz)  # optical depth of each cell
     cumsum!(passed, τ; dims = 3)                                                      # down to its bottom
@@ -330,9 +325,8 @@ end
 # The same for a column with damage integral Ω at the depths z, the bottom when it is coagulated throughout
 coagulation_depth(Ω::AbstractVector, z) = front_depth(Ω, z, 0.5, log)
 
-# Depth at which the values v of a column at the depths z fall below the level, interpolated linearly in f(v);
-# 0 when v[1] is below the level, and the bottom when no value is. NaN, ablated tissue, counts as above the level,
-# and when the values below the ablated cells are not, the front is the bottom of the crater.
+# Depth at which the values v at the depths z fall below level, interpolated linearly in f(v); 0 when v[1] is below
+# it and the bottom when none is. NaN, ablated tissue, counts as above, so the front is at least the crater bottom.
 function front_depth(v, z, level, f = identity)
     v[1] < level && return 0.0
     i = findlast(x -> !(x < level), v)

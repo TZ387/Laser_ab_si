@@ -156,9 +156,8 @@ end
     end
 
     @testset "Several beams" begin
-        # Two spots, mirror images of each other, the second fired while the first cools: a pattern that is not
-        # symmetric at every moment. Below the boiling point the temperature rise is linear in the source, so it is the
-        # sum of the rises from each beam on its own.
+        # Two mirror-image spots fired one after the other, so the pattern is not always symmetric. Below the boiling
+        # point the rise is linear in the source, so it is the sum of the rises from each beam alone.
         F, w, a = 400.0, 15e-6, 25e-6
         spot(x0) = (x, y) -> gaussian(w)(x - x0, y)
         b1 = Laser(fluence = F, duration = 50e-6) => spot(-a)
@@ -209,9 +208,8 @@ end
     end
 
     @testset "Removal of ablated tissue" begin
-        # Without conduction, the light delivered equals the heat taken away by the ablated cells, each at the ablation
-        # temperature to within a time step, plus the heat left in the tissue; ∫ρ c_eff dT from 36 °C, tabulated. With an
-        # absorption coefficient that depends on the temperature, the light must pass through the ablated cells.
+        # Without conduction, the light delivered is the heat H = ∫ρ c_eff dT from 36 °C in the ablated cells, at the
+        # ablation temperature to within a step, plus that left in the tissue; for μ(T) it must pass the ablated cells.
         m, I0, dz, t = Tissue(k = 0.0), 1e8, 0.5e-6, 0.5e-3
         Ts = range(36.0, 300.0, length = 264_001)
         c_eff = [m.rho * effective_heat_capacity(m, T + T_K) for T in Ts]
@@ -270,9 +268,8 @@ end
 
     @testset "GPU matches the CPU" begin
         if CUDA.functional()
-            # A Gaussian beam through boiling and ablation, with cooling by air, perfusion below 20 µm, probes and
-            # snapshots, for a constant absorption coefficient and one that depends on the temperature, here a closure
-            # over a table, which is not a bitstype
+            # A Gaussian beam through boiling and ablation with all the options, for a constant μ and a μ(T) that is a
+            # closure over a table, which is not a bitstype
             laser = Laser(fluence = 1e4, duration = 300e-6)
             kw = (beam = gaussian(30e-6), Lx = 120e-6, Ly = 120e-6, nx = 24, ny = 24, t_end = 1e-3, dt = 1e-6,
                   Lz = 100e-6, nz = 200, h_air = 1e3, T_air = 20.0, perfusion = z -> z > 20e-6 ? 0.1 : 0.0,
