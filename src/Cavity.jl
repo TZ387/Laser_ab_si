@@ -27,8 +27,9 @@ function relative_volume(m::Tissue, p)
     return 3 + b^3, 3 * a2 * b^2
 end
 
-# Specific heat per unit tissue mass, ΔQ / (ρ S Δz ΔT), from the denominator of eq. (8)
-function effective_heat_capacity(m::Tissue, T)
+# Specific heat per unit tissue mass, ΔQ / (ρ S Δz ΔT), from the denominator of eq. (8); inlined, which makes the time
+# step faster
+@inline function effective_heat_capacity(m::Tissue, T)
     c_solid = (1 - m.w) * m.cs
     T <= boiling_point(m) && return m.w * m.cw + c_solid
     p = saturation_pressure(m, T)
