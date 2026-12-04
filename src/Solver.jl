@@ -225,6 +225,7 @@ function run_simulation(m::Tissue, l, ::Type{A}; t_end, dt, Lz, nz, Lx = 0.0, Ly
     step_args = (m_step, F, s, light, dz, g_x, g_y, g_z, g_air, T_air + T_K, g_blood, T_blood + T_K)
     ablated() = mirror(Array(s)[:, :, 1] .* dz)   # depth of the tissue ablated from each column [m]
     t_rec, T_rec, t_snap, T_snap, frame_list = Float64[], Float64[], Float64[], Float64[], Frame[]
+    T_probe() = permutedims(reshape(T_rec, :, length(t_rec)))  # the probe temperatures, (time, probe)
     t_ablation = nothing
     any_ablated = false
     js = 1
@@ -258,7 +259,7 @@ function run_simulation(m::Tissue, l, ::Type{A}; t_end, dt, Lz, nz, Lx = 0.0, Ly
             depth = [coagulation_depth(view(Ω, i, j, :), z) for i in axes(Ω, 1), j in axes(Ω, 2)]
             push!(frame_list, (t = t, I0 = maximum(F) / dt, T = mirror(Float32.(Array(T) .- T_K)),
                                coagulation_depth = mirror(depth), ablation_depth = ablated()))
-            live && show_frame(frame_list[end], t_rec, permutedims(reshape(T_rec, length(probes), length(t_rec))))
+            live && show_frame(frame_list[end], t_rec, T_probe())
         end
         (stop || n == nsteps) && break
 
@@ -272,10 +273,9 @@ function run_simulation(m::Tissue, l, ::Type{A}; t_end, dt, Lz, nz, Lx = 0.0, Ly
     end
 
     return SimulationResult(m, x, y, z, sum(F_total[b] .* profiles[:, :, b] for b in eachindex(beams)), t_rec, probes,
-                            permutedims(reshape(T_rec, length(probes), length(t_rec))), t_snap,
-                            mirror(reshape(T_snap, size(T)..., length(t_snap))), frame_list,
-                            mirror(Array(T_peak) .- T_K), mirror(Array(T) .- T_K), mirror(Array(Omega)),
-                            ablated(), t_ablation)
+                            T_probe(), t_snap, mirror(reshape(T_snap, size(T)..., length(t_snap))), frame_list,
+                            mirror(Array(T_peak) .- T_K), mirror(Array(T) .- T_K), mirror(Array(Omega)), ablated(),
+                            t_ablation)
 end
 
 """
