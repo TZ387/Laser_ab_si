@@ -98,7 +98,7 @@ end
 function transmission!(passed, τ, T, μ_table, T_lo, ΔT, dz)
     τ .= ifelse.(isnan.(T), 0.0, lookup.(Ref(μ_table), (T .- T_lo) ./ ΔT .+ 1) .* dz)  # optical depth of each cell
     cumsum!(passed, τ; dims = 3)                                                      # down to its bottom
-    passed .= exp.(.-passed)
+    map!(τ -> exp(-τ), passed, passed)
 end
 
 # Linear interpolation in the vector v at the fractional index x, constant beyond its ends
@@ -269,12 +269,9 @@ function run_simulation(m::Tissue, l, ::Type{A}; t_end, dt, Lz, nz, Lx = 0.0, Ly
         F_total .+= F_beam
         T_new .= stepped_temperature.(Ref(T), CartesianIndices(T), Ref(step_args), Val(any_ablated))
         T, T_new = T_new, T
-        if any_ablated  # ablated cells keep their damage
-            Omega .+= ifelse.(isnan.(T), 0.0, m.A .* exp.(-Ea_R ./ T) .* dt)
-        else
-            Omega .+= m.A .* exp.(-Ea_R ./ T) .* dt
-        end
-        T_peak .= ifelse.(T .> T_peak, T, T_peak)  # the maximum, which ablated cells keep
+        # Ablated cells keep their damage and peak temperature. map! is faster than a broadcast on the CPU, most in 1D.
+        map!((Ω, T) -> isnan(T) ? Ω : Ω + m_step.A * exp(-Ea_R / T) * dt, Omega, Omega, T)
+        map!((Tp, T) -> ifelse(T > Tp, T, Tp), T_peak, T_peak, T)
     end
 
     return SimulationResult(m, x, y, z, sum(F_total[b] .* profiles[:, :, b] for b in eachindex(beams)), t_rec, probes,
