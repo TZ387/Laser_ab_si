@@ -167,9 +167,11 @@ function run_simulation(m::Tissue, l, ::Type{A}; t_end, dt, Lz, nz, Lx = 0.0, Ly
                         snapshots = Float64[], record_every = 1, live = false, frames = live ? 100 : 0) where {A}
     dx, dy, dz = Lx / nx, Ly / ny, Lz / nz
     h_eff = 1 / (1 / h_air + dz / (2 * m.k))  # the air in series with the upper half of the surface cell
-    dt_max = m.rho * (m.w * m.cw + (1 - m.w) * m.cs) /  # eq. (13) in 3D; a single cell across has no conduction,
-             (2 * m.k * sum(1 / d^2 for (n, d) in ((nx, dx), (ny, dy), (nz, dz)) if n > 1) +
-              max(0.0, h_eff / dz - m.k / dz^2))        # and the surface cell sets the limit when h_air > 2k/Δz
+    g_x, g_y, g_z = (n > 1 ? m.k * dt / d^2 : 0.0 for (n, d) in ((nx, dx), (ny, dy), (nz, dz)))
+    g_air = h_eff * dt / dz
+    # Stability limit, eq. (13) in 3D, from the conductances, which are proportional to dt; a single cell across has no
+    # conduction, and the surface cell sets the limit when h_air > 2k/Δz
+    dt_max = dt * m.rho * (m.w * m.cw + (1 - m.w) * m.cs) / (2(g_x + g_y + g_z) + max(0.0, g_air - g_z))
     dt <= dt_max || error("dt = $dt s is above the stability limit of $dt_max s")
 
     x, y, z = centres(Lx, nx), centres(Ly, ny), ((1:nz) .- 0.5) .* dz
@@ -186,8 +188,6 @@ function run_simulation(m::Tissue, l, ::Type{A}; t_end, dt, Lz, nz, Lx = 0.0, Ly
     ix, iy = hx ? (nx ÷ 2 + 1:nx) : (1:nx), hy ? (ny ÷ 2 + 1:ny) : (1:ny)
     mirror(A) = unfold(unfold(A, 1, hx), 2, hy)  # the results of the whole box
 
-    g_x, g_y, g_z = (n > 1 ? m.k * dt / d^2 : 0.0 for (n, d) in ((nx, dx), (ny, dy), (nz, dz)))
-    g_air = h_eff * dt / dz
     g_blood = A(m.rho_b * m.cb * dt .* (perfusion isa Real ? fill(perfusion, nz) : perfusion.(z)))  # of each layer
     T_abl = ablation_temperature(m) + T_K
     # An absorption coefficient [1/m] that depends on the temperature is tabulated over the temperatures [K] the tissue
