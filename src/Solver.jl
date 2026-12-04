@@ -82,11 +82,12 @@ Base.@propagate_inbounds function stepped_temperature(T, I, (m, F, s, light, dz,
     Ti = T[I]
     ℓ = k - s[i, j, 1]  # layer below the surface, which ablation moves down
     Base.@propagate_inbounds nb(a, b, c) = neighbour(T, Ti, a, b, c, ablated)
-    T_down = k < nz ? T[i, j, k + 1] : 2Ti - nb(i, j, nz - 1)
+    T_up = nb(i, j, max(k - 1, 1))
+    T_down = k < nz ? T[i, j, k + 1] : 2Ti - T_up
     ΔQ = F[i, j] * absorbed(light, dz, i, j, k, ℓ) +                         # [J/m³]
          g_x * (nb(max(i - 1, 1), j, k) - 2Ti + nb(min(i + 1, nx), j, k)) +
          g_y * (nb(i, max(j - 1, 1), k) - 2Ti + nb(i, min(j + 1, ny), k)) +
-         g_z * (nb(i, j, max(k - 1, 1)) - 2Ti + T_down) -
+         g_z * (T_up - 2Ti + T_down) -
          (ℓ == 1 ? g_air * (Ti - T_air) : 0.0) -
          g_blood[k] * (Ti - T_blood)
     return Ti + ΔQ / (m.rho * effective_heat_capacity(m, Ti))
