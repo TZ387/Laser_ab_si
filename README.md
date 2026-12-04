@@ -1,12 +1,12 @@
 # LaserAblation
 
-A laser simulation for high-absorption lasers that will include ablation and changes in absorption coefficient.
+A laser simulation for high-absorption lasers that includes ablation and changes in absorption coefficient.
 
 The current version implements the thermo-mechanical model of
 
 > B. Majaron, P. Plestenjak, M. Lukač: *Thermo-mechanical laser ablation of soft biological tissue: modeling the micro-explosions*, Appl. Phys. B **69**, 71–80 (1999)
 
-for Er:YAG irradiation of human skin: heat diffusion, the micro-explosion equation of state of tissue water, Arrhenius thermal damage, and the onset of ablation. The paper's model is one-dimensional; here it is extended to three dimensions, for beams of any lateral profile, with the 1D model as a special case. The absorption coefficient is constant. The paper stops at the onset of ablation; here the ablated tissue is removed and the simulation goes on, or it stops at the onset, as in the paper.
+for Er:YAG irradiation of human skin: heat diffusion, the micro-explosion equation of state of tissue water, Arrhenius thermal damage, and the onset of ablation. The paper's model is one-dimensional; here it is extended to three dimensions, for beams of any lateral profile, with the 1D model as a special case. The absorption coefficient is constant, as in the paper, or a function of the temperature. The paper stops at the onset of ablation; here the ablated tissue is removed and the simulation goes on, or it stops at the onset, as in the paper.
 
 ## Model
 
@@ -22,11 +22,17 @@ The intensity (power per unit area) entering the surface is $I_0(t)\, f(x, y)$: 
 
 $$I(x, y, z, t) = I_0(t)\, f(x, y)\, e^{-\mu z},$$
 
-where $\mu$ is the absorption coefficient. For skin at 2.94 µm it is 300 mm⁻¹, so most of the light is absorbed within $1/\mu \approx$ 3.3 µm of the surface. Over this distance a beam does not change its shape, so the light is taken to travel straight down; focusing, divergence and the angle of incidence matter only through the profile $f$ at the surface. The light lost in a thin layer is absorbed there and turned into heat, so the heat source per unit volume is
+where $\mu$ is the absorption coefficient. For skin at 2.94 µm the paper takes 300 mm⁻¹, so most of the light is absorbed within $1/\mu \approx$ 3.3 µm of the surface. Over this distance a beam does not change its shape, so the light is taken to travel straight down; focusing, divergence and the angle of incidence matter only through the profile $f$ at the surface. The light lost in a thin layer is absorbed there and turned into heat, so the heat source per unit volume is
 
 $$S(x, y, z, t) = -\frac{\partial I}{\partial z} = \mu I_0(t)\, f(x, y)\, e^{-\mu z} \qquad [\mathrm{W/m^3}].$$
 
 Surface reflection and scattering are not modelled; $I_0 f$ is the intensity that enters the tissue.
+
+The absorption coefficient may also depend on the temperature $T$. The light is then attenuated in each layer with the coefficient at its own temperature, $I = I_0 f\, \exp(-\int_0^z \mu(T)\, dz')$, and $S = \mu(T)\, I$. Water absorbs less at 2.94 µm as it heats up, because its O–H absorption band shifts to shorter wavelengths as the hydrogen bonds weaken. Shori et al. (IEEE J. Sel. Top. Quantum Electron. **7**, 959 (2001)) measured this in water layers a few µm thick, clamped between two windows so that the water heated at constant volume, with Er:YAG pulses of 107 ns, and discarded the pulses that formed bubbles. They fitted $\mu = \mu_0/(1 + E/E_{\rm sat})$ in the absorbed energy density $E$, with $\mu_0$ = 13,300 cm⁻¹ and $E_{\rm sat}$ = 0.45 kJ/cm³. Their data, read off their Fig. 10, whose fluence is half the peak fluence of the beam, are fitted with a sixth of their rms deviation by a coefficient that stays at 12,250 cm⁻¹ up to about 80 °C (60 to 90 °C fit about as well) and then falls as $1/[1 + (T - 80\ °{\rm C})/102\ {\rm K}]$; heating water by 102 K takes 0.43 kJ/cm³. Scaled by the volume fraction of water in skin, $w\rho/\rho_w$ = 0.77, this is
+
+$$\mu(T) = \frac{943\ {\rm mm^{-1}}}{1 + \max(T - 80\ °{\rm C},\ 0)/102\ {\rm K}},$$
+
+which drops to 336 mm⁻¹ at the ablation temperature (Part 2). The constant 300 mm⁻¹ of the paper is an effective value, measured during ablation, which already contains this drop, so a $\mu(T)$ starts from the value at low intensity, not from 300 mm⁻¹. Compared with 300 mm⁻¹, this $\mu(T)$ heats the surface more, to 252 instead of 226 °C at 0.6 J/cm² in 300 µs, and lowers the ablation threshold by 23, 11 and 5 % at 50, 300 and 1200 µs, while the coagulation depth stays the same.
 
 #### Heat diffusion
 
@@ -44,11 +50,13 @@ As in MCmatlab, the tissue is a box of `Lx` × `Ly` × `Lz`, with $x$ from $-L_x
 
 The code works with energy. In each time step it computes the heat $\Delta Q$ per unit volume [J/m³] that each cell gains, the sum of the contributions below.
 
-**Absorbed light.** The fluence delivered in the step at the peak of the beam is $F_{\rm step} = \int I_0\, dt$ over the step. For a `Laser` it is exact: $I_0$ times the time the step overlaps the pulses. For a function it is $I_0$ at the middle of the step times $\Delta t$ (midpoint rule), which is accurate when $I_0$ changes little within a step. For a vector it is element $n$ times $\Delta t$ in step $n$, from $(n-1)\Delta t$ to $n\Delta t$, and 0 after the end of the vector. Laterally, the profile is averaged over each cell with the midpoint rule on 8 × 8 points, which gives $f_{ij}$; a cell of zero width, as in the default column, takes $f$ at its centre. During the step, the light energy per unit area entering cell $(i, j, \ell)$ through its upper face is $F_{\rm step}\, f_{ij}\, e^{-\mu(\ell-1)\Delta z}$, and the energy leaving through its lower face is $F_{\rm step}\, f_{ij}\, e^{-\mu \ell \Delta z}$. The difference stays in the cell. Dividing it by the cell thickness gives the absorbed energy per unit volume:
+**Absorbed light.** The fluence delivered in the step at the peak of the beam is $F_{\rm step} = \int I_0\, dt$ over the step. For a `Laser` it is exact: $I_0$ times the time the step overlaps the pulses. For a function it is $I_0$ at the middle of the step times $\Delta t$ (midpoint rule), which is accurate when $I_0$ changes little within a step. For a vector it is element $n$ times $\Delta t$ in step $n$, from $(n-1)\Delta t$ to $n\Delta t$, and 0 after the end of the vector. Laterally, the profile is averaged over each cell with the midpoint rule on 8 × 8 points, which gives $f_{ij}$; a cell of zero width, as in the default column, takes $f$ at its centre. During the step, the light energy per unit area entering cell $(i, j, \ell)$ through its upper face is $F_{\rm step}\, f_{ij}\, e^{-\tau_{\ell-1}}$, and the energy leaving through its lower face is $F_{\rm step}\, f_{ij}\, e^{-\tau_\ell}$, where $\tau_\ell = \mu \ell \Delta z$ is the optical depth of the lower face. The difference stays in the cell. Dividing it by the cell thickness gives the absorbed energy per unit volume:
 
-$$\Delta Q^{\rm abs} = F_{\rm step}\, f_{ij}\, a_\ell, \qquad a_\ell = \frac{e^{-\mu (\ell-1)\Delta z} - e^{-\mu \ell \Delta z}}{\Delta z}.$$
+$$\Delta Q^{\rm abs} = F_{\rm step}\, f_{ij}\, a_\ell, \qquad a_\ell = \frac{e^{-\tau_{\ell-1}} - e^{-\tau_\ell}}{\Delta z}.$$
 
-This is the source $S$ integrated exactly over the depth of the cell. As a result, each column absorbs exactly the fluence $F_{\rm step} f_{ij}$ delivered to it, however coarse the grid, and for a `Laser` also when $\Delta t$ does not divide the pulse duration. Evaluating $S$ at the cell centre instead would not do this, because $\mu\Delta z$ = 0.15 is not small at $\Delta z$ = 0.5 µm. With several beams, their contributions add up: $\Delta Q^{\rm abs} = \sum_b F_{{\rm step}, b}\, f_{b, ij}\, a_\ell$.
+With $\mu(T)$, each cell has the coefficient at its temperature at the start of the step, and the optical depth is summed down each column, $\tau_\ell = \Delta z \sum_{m=1}^{\ell} \mu(T_m)$, so that $a$ is computed for every cell in every step. The code tabulates $\mu(T)$ at 1001 temperatures, from the lowest of `T_initial`, `T_air` and `T_blood` to the ablation temperature, and interpolates linearly, so that any Julia function works, also on the GPU.
+
+This is the source $S$ integrated exactly over the depth of the cell, in which $\mu$ is uniform. As a result, each column absorbs exactly the fluence $F_{\rm step} f_{ij}$ delivered to it, however coarse the grid, and for a `Laser` also when $\Delta t$ does not divide the pulse duration. Evaluating $S$ at the cell centre instead would not do this, because $\mu\Delta z$ = 0.15 is not small at $\Delta z$ = 0.5 µm. With several beams, their contributions add up: $\Delta Q^{\rm abs} = \sum_b F_{{\rm step}, b}\, f_{b, ij}\, a_\ell$.
 
 **Conduction.** By Fourier's law, the heat flux from a cell above into the cell below is $k\,(T_{\rm above} - T)/\Delta z$ [W/m²], and likewise between lateral neighbours with $\Delta x$ and $\Delta y$. Over one step, the heat flowing in through the six faces of a cell, per unit volume, is
 
@@ -146,13 +154,13 @@ Ablation starts when $p$ reaches $\sigma_c$. Because $p$ increases monotonically
 
 This goes beyond the paper. A cell that reaches $T_{ab}$ is ablated, together with all cells above it in its column, which its micro-explosions blow off. With an insulated surface the hottest cell, and so the first to be ablated, is always the surface cell; the cells above matter only when the surface is cooled and the hottest point lies deeper. Ablated cells take all their heat with them, about 0.93 J/mm³ from 36 °C at $T_{ab}$ (Fig. 3), and take no further part:
 
-- The light enters at the new surface. In a column whose top $s$ cells are ablated, cell $\ell$ absorbs $F_{\rm step}\, f_{ij}\, a_{\ell - s}$, and the air cools cell $s + 1$.
+- The light enters at the new surface: ablated cells do not absorb, so $\tau_\ell$ sums only over the remaining cells. For a constant $\mu$, cell $\ell$ of a column whose top $s$ cells are ablated thus absorbs $F_{\rm step}\, f_{ij}\, a_{\ell - s}$. The air cools cell $s + 1$.
 - The face of a remaining cell towards an ablated one is insulated, like the surface, so the floor and the walls of the crater are insulated.
 - Perfusion stays with the tissue layers, which do not move.
 
 While the tissue is ablated, its surface thus stays at $T_{ab}$. Cells are ablated whole, so the crater depth is resolved to $\Delta z$, and $\Delta z$ must resolve the absorption depth $1/\mu$ for the surface to reach $T_{ab}$ at all: a cell of 0.1 mm never does. Ablated cells are NaN in the temperature fields and in the probes in or next to them, while they keep the peak temperature and the damage $\Omega$ they reached, as they were coagulated before they were ablated.
 
-The ablated material does not absorb the light that follows it (plume shielding), and recoil and other mechanical effects, as well as the drop of the absorption coefficient as the water heats up and dries out, are not modelled. Without conduction, the model ablates 1 mm³ of tissue with 0.93 J (the paper: 0.89 J/mm³), about 11 µm per J/cm² above the threshold, and conduction changes this little (Example 8). The measured specific heat of ablation of skin is 1.5 J/mm³ or higher, which the paper attributes to heat diffusion and to the changing absorption coefficient. The model therefore probably ablates too deep, and leaves too little heat in the tissue.
+The ablated material does not absorb the light that follows it (plume shielding), and recoil and other mechanical effects, as well as the drying out of the tissue, which lowers its absorption coefficient, are not modelled. Without conduction, the model ablates 1 mm³ of tissue with 0.93 J (the paper: 0.89 J/mm³), about 11 µm per J/cm² above the threshold, and conduction changes this little (Example 8). The $\mu(T)$ of Part 1 does not change it either, as each ablated cell still takes the same heat with it; through its lower threshold it ablates about 1 µm deeper at the same fluence, and it leaves 20 to 35 % less heat in the tissue at 1.5 to 4 J/cm² in 300 µs. The measured specific heat of ablation of skin is 1.5 J/mm³ or higher, which the paper attributes to heat diffusion and to the changing absorption coefficient. The model therefore probably ablates too deep, and leaves too little heat in the tissue.
 
 #### Complete time step
 
@@ -160,7 +168,7 @@ With both parts together, the loop does the following at each time $t = n\Delta 
 
 1. **Ablation**: if any cell has $T \ge T_{ab}$, the first time gives `t_ablation`. With `stop_at_ablation = true` the run records the probes and a frame and stops; otherwise these cells and all cells above them are ablated.
 2. **Record** the probes and snapshots, as in Part 1, and stop if $t$ = `t_end`.
-3. **Heat input**: $\Delta Q = \Delta Q^{\rm abs} + \Delta Q^{\rm cond} + \Delta Q^{\rm air} + \Delta Q^{\rm perf}$ for every remaining cell, with the ghost values at the boundaries and towards ablated cells.
+3. **Heat input**: with $\mu(T)$, the optical depths $\tau_\ell$ from the current temperatures; then $\Delta Q = \Delta Q^{\rm abs} + \Delta Q^{\rm cond} + \Delta Q^{\rm air} + \Delta Q^{\rm perf}$ for every remaining cell, with the ghost values at the boundaries and towards ablated cells.
 4. **Temperature update**: $T \leftarrow T + \Delta Q / (\rho\, c_{\rm eff}(T))$.
 5. **Damage and peak temperature**: $\Omega \leftarrow \Omega + A\, e^{-E_a/(R T)}\,\Delta t$, and update the peak temperature of each remaining cell.
 
@@ -240,6 +248,14 @@ res = run_simulation(tissue, laser; h_air = 10.0,
 
 `T_air` and `T_blood` default to `T_initial`, so that the uniform initial temperature is steady and the air and the blood take up only the heat from the laser. Below 100 °C the model is linear, and the real temperature before the treatment, which is not uniform, adds to the result. With `T_air` or `T_blood` different from `T_initial` the temperature also changes without the laser.
 
+The absorption coefficient `mu` [1/m] of `Tissue` is a number or a function of the temperature [°C], such as the one fitted to the data of Shori et al. (Model):
+
+```julia
+tissue = Tissue(mu = T -> T <= 80 ? 943e3 : 943e3 / (1 + (T - 80) / 102))
+```
+
+The light is then recomputed in every time step, which takes about 50 % longer on the CPU.
+
 `plot_results` shows the probe temperatures and the temperature and damage profiles on the beam axis. For a 3D run it adds the peak temperature in three orthogonal slices, which sliders move through the domain, with the boiled (above 100 °C), coagulated and ablated zones outlined on the vertical slices and the probe positions marked; maps of the delivered fluence and the ablation and coagulation depths; and the ablated and coagulated volumes. With `frames = 100`, `run_simulation` also records a time-lapse of the whole temperature field, which `plot_timelapse(res)` shows in the same kind of slices, with the zones that are boiling, coagulated and ablated at each time and the ablated tissue left out, and replays with a time slider and a play button; `plot_timelapse(res; file = "timelapse.mp4")` also saves it as a video. A frame takes 4 bytes per cell, 0.6 MB in Example 5, so large grids need fewer frames. With `live = true` the time-lapse is shown during the run. `plot_slices(res, data)` shows such slices of any 3D field, by default the peak temperature, or e.g. the fractional damage `1 .- exp.(-res.Omega)`.
 
 Instead of a `Laser`, `run_simulation` and `ablation_threshold` accept any temporal shape of the intensity [W/m²]: a function of time, such as `t -> t < 300e-6 ? 2e7 : 0.0`, or a vector whose element `n` is the intensity from `(n - 1)dt` to `n dt`, zero after its end (Example 4). For a function, `ablation_threshold` needs `t_end`, the end of the irradiation.
@@ -258,7 +274,7 @@ The examples open GLMakie windows; run them from the REPL (`include("Examples/Ex
 
 ## Comparison with the paper
 
-The tests check the code against exact references: the analytic heat-diffusion solution below the boiling point, energy conservation of a pulse train, and the energy needed to reach the onset of ablation without conduction. The paper's own results are not fully consistent, so they are not used as references. With the default parameters:
+The tests check the code against exact references: the analytic heat-diffusion solution below the boiling point, energy conservation of a pulse train, the energy needed to reach the onset of ablation without conduction, and the temperature profile without conduction for an absorption coefficient that depends on the temperature. The paper's own results are not fully consistent, so they are not used as references. With the default parameters:
 
 | Quantity | This code | Paper |
 |---|---|---|

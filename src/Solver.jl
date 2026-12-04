@@ -67,13 +67,19 @@ end
 Base.@propagate_inbounds neighbour(T, _, i, j, k, ::Val{false}) = T[i, j, k]
 Base.@propagate_inbounds neighbour(T, Ti, i, j, k, ::Val{true}) = (Tn = T[i, j, k]; ifelse(isnan(Tn), Ti, Tn))
 
+# Light absorbed per unit fluence and length [1/m] by cell (i, j, k), which is layer ℓ below the surface: from the
+# fraction of the light that passes the bottom of each cell, or, for a constant absorption coefficient, given per layer
+Base.@propagate_inbounds absorbed(passed::AbstractArray{<:Any, 3}, dz, i, j, k, _) =
+    ((k > 1 ? passed[i, j, k - 1] : 1.0) - passed[i, j, k]) / dz
+Base.@propagate_inbounds absorbed(per_layer::AbstractVector, _, _, _, _, ℓ) = per_layer[max(ℓ, 1)]
+
 # Temperature of cell I after one explicit time step, in which the fluence F[i, j] is delivered to column (i, j), whose
 # top s[i, j, 1] cells have been ablated: absorbed laser energy, conduction, cooling of the surface by air at T_air and
 # blood perfusion with blood at T_blood, converted to a temperature rise with eq. (8). Broadcast over the cell indices,
 # so the same code runs on the CPU and the GPU. Ghost cells equal to the edge cell make the sides and, apart from the
 # air, the surface insulated, and so are the faces to ablated cells; at the bottom the thermal gradient is
 # extrapolated into the depth. Ablated cells, NaN, stay NaN.
-Base.@propagate_inbounds function stepped_temperature(T, I, m::Tissue, F, s, absorbed, g_x, g_y, g_z, g_air, T_air,
+Base.@propagate_inbounds function stepped_temperature(T, I, m::Tissue, F, s, light, dz, g_x, g_y, g_z, g_air, T_air,
                                                       g_blood, T_blood, ablated)
     nx, ny, nz = size(T)
     i, j, k = Tuple(I)
@@ -81,13 +87,29 @@ Base.@propagate_inbounds function stepped_temperature(T, I, m::Tissue, F, s, abs
     ℓ = k - s[i, j, 1]  # layer below the surface, which ablation moves down
     Base.@propagate_inbounds nb(a, b, c) = neighbour(T, Ti, a, b, c, ablated)
     T_down = k < nz ? T[i, j, k + 1] : 2Ti - nb(i, j, nz - 1)
-    ΔQ = F[i, j] * absorbed[max(ℓ, 1)] +                                     # [J/m³]
+    ΔQ = F[i, j] * absorbed(light, dz, i, j, k, ℓ) +                         # [J/m³]
          g_x * (nb(max(i - 1, 1), j, k) - 2Ti + nb(min(i + 1, nx), j, k)) +
          g_y * (nb(i, max(j - 1, 1), k) - 2Ti + nb(i, min(j + 1, ny), k)) +
          g_z * (nb(i, j, max(k - 1, 1)) - 2Ti + T_down) -
          (ℓ == 1 ? g_air * (Ti - T_air) : 0.0) -
          g_blood[k] * (Ti - T_blood)
     return Ti + ΔQ / (m.rho * effective_heat_capacity(m, Ti))
+end
+
+# Fraction of the light entering a column that passes the bottom of each cell, by Beer's law with the absorption
+# coefficient at the temperature of each cell, T [K], interpolated in μ_table, which tabulates it from T_lo in steps of
+# ΔT. Ablated cells, NaN, are transparent. τ is work space.
+function transmission!(passed, τ, T, μ_table, T_lo, ΔT, dz)
+    τ .= ifelse.(isnan.(T), 0.0, lookup.(Ref(μ_table), (T .- T_lo) ./ ΔT .+ 1) .* dz)  # optical depth of each cell
+    cumsum!(passed, τ; dims = 3)                                                      # down to its bottom
+    passed .= exp.(.-passed)
+end
+
+# Linear interpolation in the vector v at the fractional index x, constant beyond its ends
+function lookup(v, x)
+    i = clamp(unsafe_trunc(Int, x), 1, length(v) - 1)
+    w = clamp(x - i, 0.0, 1.0)
+    return (1 - w) * v[i] + w * v[i + 1]
 end
 
 # Centres of n cells across a width L centred on 0, exactly symmetric about 0
@@ -132,6 +154,8 @@ new surface. With `stop_at_ablation = true` the simulation stops at the onset of
 temperature at the `probes`, given as depths [m] on the beam axis or as points `(x, y, z)` [m], is recorded every
 `record_every` steps, and the whole field at the `snapshots` times [s]; both are NaN in ablated tissue, and a probe
 also next to it.
+When the absorption coefficient `tissue.mu` is a function of the temperature [°C], each cell absorbs the light with
+the coefficient at its own temperature.
 `frames` time-lapse frames are recorded at equal intervals, for `plot_timelapse`; with `live = true` they are also
 shown during the run. With `use_gpu = true` the time loop runs on an NVIDIA GPU with CUDA.jl; the results are
 ordinary arrays either way.
@@ -166,11 +190,15 @@ function run_simulation(m::Tissue, l, ::Type{A}; t_end, dt, Lz, nz, Lx = 0.0, Ly
     ix, iy = hx ? (nx ÷ 2 + 1:nx) : (1:nx), hy ? (ny ÷ 2 + 1:ny) : (1:ny)
     mirror(A) = unfold(unfold(A, 1, hx), 2, hy)  # the results of the whole box
 
-    absorbed = A([(exp(-m.mu * (i - 1) * dz) - exp(-m.mu * i * dz)) / dz for i in 1:nz])  # Beer's law per unit fluence [1/m]
     g_x, g_y, g_z = (n > 1 ? m.k * dt / d^2 : 0.0 for (n, d) in ((nx, dx), (ny, dy), (nz, dz)))
     g_air = h_eff * dt / dz
     g_blood = A(m.rho_b * m.cb * dt .* (perfusion isa Real ? fill(perfusion, nz) : perfusion.(z)))  # of each layer
     T_abl = ablation_temperature(m) + T_K
+    # An absorption coefficient [1/m] that depends on the temperature is tabulated over the temperatures [K] the tissue
+    # can reach, so that any function works, also on the GPU, whose kernels get the tissue without it
+    Ts = range(min(T_initial, T_air, T_blood) + T_K, T_abl, length = 1001)
+    μ_table = A(m.mu isa Real ? [m.mu] : m.mu.(Ts .- T_K))
+    m_step = Tissue((f == :mu ? 0.0 : getfield(m, f) for f in fieldnames(Tissue))...)
     Ea_R = m.Ea / R_gas
     probes = [p isa Real ? (0.0, 0.0, float(p)) : float.(Tuple(p)) for p in probes]
     L = LinearIndices((length(ix), length(iy), nz))  # trilinear interpolation between the 8 surrounding cell centres
@@ -191,6 +219,10 @@ function run_simulation(m::Tissue, l, ::Type{A}; t_end, dt, Lz, nz, Lx = 0.0, Ly
     F = A(zeros(length(ix), length(iy)))  # fluence delivered to each column in a step [J/m²]
     F_beam = zeros(length(beams))         # and by each beam, at its peak
     F_total = zero(F_beam)
+    # For a constant absorption coefficient, the light absorbed by each layer below the surface per unit fluence [1/m],
+    # Beer's law; otherwise the fraction of the light that passes the bottom of each cell, recomputed every step
+    light = m.mu isa Real ? A([(exp(-m.mu * (i - 1) * dz) - exp(-m.mu * i * dz)) / dz for i in 1:nz]) : zero(T)
+    τ = similar(light)  # work space
     s = A(zeros(Int, length(ix), length(iy), 1))  # number of ablated cells at the top of each column
     layer = A(reshape(collect(1:nz), 1, 1, nz))
     ablated() = mirror(Array(s)[:, :, 1] .* dz)   # depth of the tissue ablated from each column [m]
@@ -234,9 +266,10 @@ function run_simulation(m::Tissue, l, ::Type{A}; t_end, dt, Lz, nz, Lx = 0.0, Ly
         end
         (stop || n == nsteps) && break
 
+        m.mu isa Real || transmission!(light, τ, T, μ_table, first(Ts), step(Ts), dz)
         F_total .+= F_beam
-        T_new .= stepped_temperature.(Ref(T), CartesianIndices(T), Ref(m), Ref(F), Ref(s), Ref(absorbed), g_x, g_y,
-                                      g_z, g_air, T_air + T_K, Ref(g_blood), T_blood + T_K, Val(any_ablated))
+        T_new .= stepped_temperature.(Ref(T), CartesianIndices(T), Ref(m_step), Ref(F), Ref(s), Ref(light), dz, g_x,
+                                      g_y, g_z, g_air, T_air + T_K, Ref(g_blood), T_blood + T_K, Val(any_ablated))
         T, T_new = T_new, T
         if any_ablated  # ablated cells keep their damage
             Omega .+= ifelse.(isnan.(T), 0.0, m.A .* exp.(-Ea_R ./ T) .* dt)

@@ -6,6 +6,7 @@ using Test
 
 const skin = Tissue()
 const c_liquid = skin.w * skin.cw + (1 - skin.w) * skin.cs  # specific heat below the boiling point
+mu_skin(T) = T <= 80 ? 943e3 : 943e3 / (1 + (T - 80) / 102)  # a temperature-dependent absorption coefficient (README)
 
 # Temperature rise for a continuous source μ I0 exp(-μz) switched on at t = 0 in a homogeneous
 # semi-infinite medium with an insulated surface (Carslaw & Jaeger)
@@ -182,18 +183,46 @@ end
         @test absorbed ≈ sum(m.rho * effective_heat_capacity(m, T) for T in Ts) * step(Ts) rtol = 1e-3
     end
 
+    @testset "Temperature-dependent absorption" begin
+        # A constant function gives the result of the constant, through boiling and ablation
+        laser, grid = Laser(fluence = 1e4, duration = 300e-6), (t_end = 400e-6, dt = 1e-6, Lz = 100e-6, nz = 200)
+        ref, res = (run_simulation(m, laser; grid...) for m in (skin, Tissue(mu = T -> skin.mu)))
+        @test ablation_depth(ref) > 0 && res.ablation_depth == ref.ablation_depth && res.t_ablation == ref.t_ablation
+        for f in (:T_peak, :T, :Omega)
+            @test getfield(res, f) ≈ getfield(ref, f) rtol = 1e-12 nans = true
+        end
+
+        # Without conduction the profile depends only on the fluence. The fluence that passes the depth where the tissue
+        # is at T is g(T) = ∫ρ c_eff/μ dT from 36 °C, and the tissue absorbs e(T) = ∫ρ c_eff dT = -dg/dz, so that T is
+        # reached at the depth z(T) = ∫ρ c_eff/(e μ) dT from T to the surface temperature, here 200 °C
+        m, dz = Tissue(k = 0.0, mu = mu_skin), 0.05e-6
+        Ts = range(36.0, 260.0, length = 224_001)
+        c = [m.rho * effective_heat_capacity(m, T + T_K) for T in Ts]
+        ∫(f) = [0; cumsum((f[1:end-1] .+ f[2:end]) ./ 2 .* step(Ts))]
+        at(v, T) = (x = (T - 36) / step(Ts) + 1; i = floor(Int, x); v[i] + (x - i) * (v[i + 1] - v[i]))
+        e, g = ∫(c), ∫(c ./ mu_skin.(Ts))
+        Z = ∫([0; c[2:end] ./ (e[2:end] .* mu_skin.(Ts[2:end]))])  # the first interval cancels in z(T)
+        res = run_simulation(m, Laser(fluence = at(g, 200.0), duration = 50e-6); t_end = 50e-6, dt = 0.05e-6,
+                             Lz = 10e-6, nz = 200)
+        hot = res.T[:] .> 40
+        @test maximum(abs.(at(Z, 200.0) .- at.(Ref(Z), res.T[hot]) .- res.z[hot])) < 0.05dz
+    end
+
     @testset "Removal of ablated tissue" begin
         # Without conduction, the light delivered equals the heat taken away by the ablated cells, each at the ablation
-        # temperature to within a time step, plus the heat left in the tissue; ∫ρ c_eff dT from 36 °C, tabulated
+        # temperature to within a time step, plus the heat left in the tissue; ∫ρ c_eff dT from 36 °C, tabulated. With an
+        # absorption coefficient that depends on the temperature, the light must pass through the ablated cells.
         m, I0, dz, t = Tissue(k = 0.0), 1e8, 0.5e-6, 0.5e-3
-        res = run_simulation(m, t -> I0; t_end = t, dt = 0.02e-6, Lz = 100e-6, nz = 200)
         Ts = range(36.0, 300.0, length = 264_001)
         c_eff = [m.rho * effective_heat_capacity(m, T + T_K) for T in Ts]
         Hs = [0; cumsum((c_eff[1:end-1] .+ c_eff[2:end]) ./ 2 .* step(Ts))]
         H(T) = Hs[round(Int, (T - 36) / step(Ts)) + 1]
-        ablated = count(isnan, res.T)
-        @test ablation_depth(res) ≈ ablated * dz
-        @test ablated * dz * H(ablation_temperature(m)) + sum(H, filter(!isnan, res.T)) * dz ≈ I0 * t rtol = 1e-3
+        for mu in (m.mu, mu_skin)
+            res = run_simulation(Tissue(k = 0.0; mu), t -> I0; t_end = t, dt = 0.02e-6, Lz = 100e-6, nz = 200)
+            ablated = count(isnan, res.T)
+            @test ablation_depth(res) ≈ ablated * dz
+            @test ablated * dz * H(ablation_temperature(m)) + sum(H, filter(!isnan, res.T)) * dz ≈ I0 * t rtol = 1e-3
+        end
     end
 
     @testset "Ablation threshold and coagulation depth" begin
@@ -242,19 +271,22 @@ end
     @testset "GPU matches the CPU" begin
         if CUDA.functional()
             # A Gaussian beam through boiling and ablation, with cooling by air, perfusion below 20 µm, probes and
-            # snapshots
+            # snapshots, for a constant absorption coefficient and one that depends on the temperature, here a closure
+            # over a table, which is not a bitstype
             laser = Laser(fluence = 1e4, duration = 300e-6)
             kw = (beam = gaussian(30e-6), Lx = 120e-6, Ly = 120e-6, nx = 24, ny = 24, t_end = 1e-3, dt = 1e-6,
                   Lz = 100e-6, nz = 200, h_air = 1e3, T_air = 20.0, perfusion = z -> z > 20e-6 ? 0.1 : 0.0,
                   T_blood = 37.0, probes = [0, (20e-6, -10e-6, 5e-6)], snapshots = [100e-6], frames = 5)
-            gpu, cpu = run_simulation(skin, laser; kw..., use_gpu = true), run_simulation(skin, laser; kw...)
-            @test gpu.t_ablation == cpu.t_ablation !== nothing
-            @test gpu.ablation_depth == cpu.ablation_depth
-            for f in (:fluence, :T_probe, :T_snapshot, :T_peak, :T, :Omega)
-                @test getfield(gpu, f) ≈ getfield(cpu, f) rtol = 1e-12 nans = true
-            end
-            for f in (:T, :coagulation_depth, :ablation_depth)
-                @test getfield.(gpu.frames, f) ≈ getfield.(cpu.frames, f) rtol = 1e-6 nans = true  # T in single precision
+            for m in (skin, Tissue(mu = let table = mu_skin.(0:300); T -> table[round(Int, T) + 1] end))
+                gpu, cpu = run_simulation(m, laser; kw..., use_gpu = true), run_simulation(m, laser; kw...)
+                @test gpu.t_ablation == cpu.t_ablation !== nothing
+                @test gpu.ablation_depth == cpu.ablation_depth
+                for f in (:fluence, :T_probe, :T_snapshot, :T_peak, :T, :Omega)
+                    @test getfield(gpu, f) ≈ getfield(cpu, f) rtol = 1e-12 nans = true
+                end
+                for f in (:T, :coagulation_depth, :ablation_depth)  # T in single precision
+                    @test getfield.(gpu.frames, f) ≈ getfield.(cpu.frames, f) rtol = 1e-6 nans = true
+                end
             end
         else
             @test_skip CUDA.functional()
