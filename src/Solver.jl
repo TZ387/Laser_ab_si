@@ -75,8 +75,8 @@ Base.@propagate_inbounds absorbed(per_layer::AbstractVector, _, _, _, _, ℓ) = 
 # Temperature of cell I after one explicit time step, eq. (8), with the fluence F[i, j] entering column (i, j) below
 # its s[i, j, 1] ablated cells. Ghost cells equal to the cell insulate the sides, the surface apart from the air, and
 # the faces to ablated cells, which stay NaN; at the bottom the gradient is extrapolated.
-Base.@propagate_inbounds function stepped_temperature(T, I, m::Tissue, F, s, light, dz, g_x, g_y, g_z, g_air, T_air,
-                                                      g_blood, T_blood, ablated)
+Base.@propagate_inbounds function stepped_temperature(T, I, (m, F, s, light, dz, g_x, g_y, g_z, g_air, T_air, g_blood,
+                                                      T_blood), ablated)
     nx, ny, nz = size(T)
     i, j, k = Tuple(I)
     Ti = T[I]
@@ -220,6 +220,8 @@ function run_simulation(m::Tissue, l, ::Type{A}; t_end, dt, Lz, nz, Lx = 0.0, Ly
     τ = similar(light)  # work space
     s = A(zeros(Int, length(ix), length(iy), 1))  # number of ablated cells at the top of each column
     layer = A(reshape(collect(1:nz), 1, 1, nz))
+    # As one argument, which makes the broadcast of the step much cheaper to set up
+    step_args = (m_step, F, s, light, dz, g_x, g_y, g_z, g_air, T_air + T_K, g_blood, T_blood + T_K)
     ablated() = mirror(Array(s)[:, :, 1] .* dz)   # depth of the tissue ablated from each column [m]
     t_rec, T_rec, t_snap, T_snap, frame_list = Float64[], Float64[], Float64[], Float64[], Frame[]
     t_ablation = nothing
@@ -263,8 +265,7 @@ function run_simulation(m::Tissue, l, ::Type{A}; t_end, dt, Lz, nz, Lx = 0.0, Ly
 
         m.mu isa Real || transmission!(light, τ, T, μ_table, first(Ts), step(Ts), dz)
         F_total .+= F_beam
-        T_new .= stepped_temperature.(Ref(T), CartesianIndices(T), Ref(m_step), Ref(F), Ref(s), Ref(light), dz, g_x,
-                                      g_y, g_z, g_air, T_air + T_K, Ref(g_blood), T_blood + T_K, Val(any_ablated))
+        T_new .= stepped_temperature.(Ref(T), CartesianIndices(T), Ref(step_args), Val(any_ablated))
         T, T_new = T_new, T
         if any_ablated  # ablated cells keep their damage
             Omega .+= ifelse.(isnan.(T), 0.0, m.A .* exp.(-Ea_R ./ T) .* dt)
