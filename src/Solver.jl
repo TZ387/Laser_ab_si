@@ -205,7 +205,7 @@ function run_simulation(m::Tissue, l, ::Type{A}; t_end, dt, Lz, nz, Lx = 0.0, Ly
     snap_steps = sort(round.(Int, snapshots ./ dt))
     nsteps = round(Int, t_end / dt)
     frame_steps = round.(Int, range(0, nsteps, length = frames))
-    show_frame = live ? live_timelapse(m, x, y, z, probes, t_end, T_initial) : Returns(nothing)
+    show_frame = live ? live_timelapse(m, x, y, z, probes, t_end, T_initial) : nothing
 
     T = A(fill(T_initial + T_K, length(ix), length(iy), nz))
     T_new = similar(T)
@@ -258,7 +258,7 @@ function run_simulation(m::Tissue, l, ::Type{A}; t_end, dt, Lz, nz, Lx = 0.0, Ly
             depth = [coagulation_depth(view(Ω, i, j, :), z) for i in axes(Ω, 1), j in axes(Ω, 2)]
             push!(frame_list, (t = t, I0 = maximum(F) / dt, T = mirror(Float32.(Array(T) .- T_K)),
                                coagulation_depth = mirror(depth), ablation_depth = ablated()))
-            show_frame(frame_list[end], t_rec, permutedims(reshape(T_rec, length(probes), length(t_rec))))
+            live && show_frame(frame_list[end], t_rec, permutedims(reshape(T_rec, length(probes), length(t_rec))))
             while jf <= frames && frame_steps[jf] <= n
                 jf += 1
             end
