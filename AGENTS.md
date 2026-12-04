@@ -49,7 +49,7 @@ julia --project=. -e 'using Pkg; Pkg.test()'              # run the tests
 julia --project=. Examples/Example1_single_pulse.jl       # run an example
 ```
 
-- Match the testing to the change. Run the full test suite after changes that can affect results, such as to the solver, the equation of state or the tissue defaults; it takes under a minute. A small mechanical change, such as a rename, a moved constant, a comment or the docs, needs at most a check that the package loads, and no extra verification scripts. There is no CI, and none should be added; the tests are run locally.
+- Match the testing to the change. Run the full test suite after changes that can affect results, such as to the solver, the equation of state or the tissue defaults; it takes about two minutes, with a GPU. A small mechanical change, such as a rename, a moved constant, a comment or the docs, needs at most a check that the package loads, and no extra verification scripts. There is no CI, and none should be added; the tests are run locally.
 - The tests compare the code with exact references (the analytic heat-diffusion solution, energy conservation, the equation of state), not with the paper's figures, which are partly wrong. Keep it that way when adding tests.
 - The tests do not run the examples. After a change to the public API or to an example, run the affected examples.
 - The first load precompiles GLMakie and CUDA and can take several minutes.
