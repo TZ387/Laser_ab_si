@@ -200,8 +200,8 @@ function run_simulation(m::Tissue, l, ::Type{A}; t_end, dt, Lz, nz, Lx = 0.0, Ly
     L = LinearIndices((length(ix), length(iy), nz))  # trilinear interpolation between the 8 surrounding cell centres
     stencils = [(interpolation(x[ix], hx ? abs(p[1]) : p[1]), interpolation(y[iy], hy ? abs(p[2]) : p[2]),
                  interpolation(z, p[3])) for p in probes]
-    probe_i = [L[sx[a][1], sy[b][1], sz[c][1]] for a in 1:2, b in 1:2, c in 1:2, (sx, sy, sz) in stencils]
-    probe_w = A([sx[a][2] * sy[b][2] * sz[c][2] for a in 1:2, b in 1:2, c in 1:2, (sx, sy, sz) in stencils])
+    probe_i = A([L[sx[a][1], sy[b][1], sz[c][1]] for a in 1:2, b in 1:2, c in 1:2, (sx, sy, sz) in stencils])
+    probe_w = [sx[a][2] * sy[b][2] * sz[c][2] for a in 1:2, b in 1:2, c in 1:2, (sx, sy, sz) in stencils]
     snap_steps = sort(round.(Int, snapshots ./ dt))
     nsteps = round(Int, t_end / dt)
     frame_steps = round.(Int, range(0, nsteps, length = frames))
@@ -245,7 +245,8 @@ function run_simulation(m::Tissue, l, ::Type{A}; t_end, dt, Lz, nz, Lx = 0.0, Ly
         end
         if n % record_every == 0 || n == nsteps || stop
             push!(t_rec, t)
-            append!(T_rec, Array(vec(sum(probe_w .* T[probe_i], dims = (1, 2, 3)))) .- T_K)
+            # gathered by a broadcast, as T[probe_i] is several times slower on the GPU
+            append!(T_rec, vec(sum(probe_w .* Array(getindex.(Ref(T), probe_i)), dims = (1, 2, 3))) .- T_K)
         end
         while js <= length(snap_steps) && snap_steps[js] <= n
             push!(t_snap, t)
