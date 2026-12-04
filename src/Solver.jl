@@ -227,7 +227,7 @@ function run_simulation(m::Tissue, l, ::Type{A}; t_end, dt, Lz, nz, Lx = 0.0, Ly
     t_rec, T_rec, t_snap, T_snap, frame_list = Float64[], Float64[], Float64[], Float64[], Frame[]
     t_ablation = nothing
     any_ablated = false
-    js = jf = 1
+    js = 1
     for n in 0:nsteps
         t = n * dt
         map!(laser -> delivered_fluence(laser, n, dt), F_beam, lasers)  # a Float64 vector keeps the step type-stable
@@ -253,15 +253,12 @@ function run_simulation(m::Tissue, l, ::Type{A}; t_end, dt, Lz, nz, Lx = 0.0, Ly
             append!(T_snap, Array(T) .- T_K)
             js += 1
         end
-        if jf <= frames && frame_steps[jf] <= n || stop && frames > 0
+        if n in frame_steps || stop && frames > 0
             Ω = Array(Omega)
             depth = [coagulation_depth(view(Ω, i, j, :), z) for i in axes(Ω, 1), j in axes(Ω, 2)]
             push!(frame_list, (t = t, I0 = maximum(F) / dt, T = mirror(Float32.(Array(T) .- T_K)),
                                coagulation_depth = mirror(depth), ablation_depth = ablated()))
             live && show_frame(frame_list[end], t_rec, permutedims(reshape(T_rec, length(probes), length(t_rec))))
-            while jf <= frames && frame_steps[jf] <= n
-                jf += 1
-            end
         end
         (stop || n == nsteps) && break
 
