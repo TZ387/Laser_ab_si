@@ -127,10 +127,16 @@ function timelapse_figure(m::Tissue, x, y, z, probes, t_end, colorrange)
         probe_markers!(ax, probes, (1, 2, 3))
     else
         i, j = nearest(xs, 0), nearest(ys, 0)
-        ax = Axis(fig[1, :], xlabel = "Depth (µm)", ylabel = "Temperature (°C)", title = "Temperature profile on the beam axis")
+        a, d = lift(A -> A[i, j], A), lift(D -> D[i, j], D)
+        ax = Axis(fig[1, :], xlabel = "Depth (µm)", ylabel = "Temperature (°C)",
+                  title = lift((a, d) -> "Temperature profile on the beam axis; ablated $(round(a, digits = 1)) µm, " *
+                                         "coagulated $(round(d - a, digits = 1)) µm below the crater", a, d))
+        vspan!(ax, 0, a, color = (:black, 0.3), label = "Ablated")
+        vspan!(ax, a, d, color = (:orange, 0.3), label = "Coagulated")
         lines!(ax, zs, lift(T -> T[i, j, :], T))
         reference_lines!(ax, m)
         limits!(ax, extrema(zs)..., colorrange...)
+        axislegend(ax)
     end
 
     curves = [Observable(Point2f[]) for _ in probes]
@@ -174,8 +180,8 @@ end
     plot_timelapse(res; file = nothing, framerate = 20)
 
 Replay of the time-lapse frames of `res`, recorded with `frames` in `run_simulation`: the temperature in three slices
-that sliders move, with the boiling and coagulated zones, and the probe temperatures, with a time slider and a play
-button. With a `file` name such as `"timelapse.mp4"`, the replay is also saved as a video.
+that sliders move, with the boiling, coagulated and ablated zones, or for a single column its profile, with the ablated
+and coagulated layers, and the probe temperatures, with a time slider and a play button. With a `file` name such as `"timelapse.mp4"`, the replay is also saved as a video.
 """
 function plot_timelapse(res::SimulationResult; file = nothing, framerate = 20)
     isempty(res.frames) && error("the result has no time-lapse frames; run the simulation with frames > 0")
