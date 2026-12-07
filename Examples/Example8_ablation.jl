@@ -15,8 +15,8 @@ println("Ablation threshold: ", round(F_th / 1e4, digits = 3), " J/cm²")
 z_abl = zeros(length(fluences))
 z_coag = zeros(length(fluences))
 for (j, F) in enumerate(fluences)
-    res = run_simulation(tissue, Laser(fluence = F, duration = τ); t_end = τ + 5e-3, grid..., use_gpu)  # 5 ms after
-    z_abl[j], z_coag[j] = ablation_depth(res), coagulation_depth(res)  # on the beam axis, both from the surface
+    result = run_simulation(tissue, Laser(fluence = F, duration = τ); t_end = τ + 5e-3, grid..., use_gpu)  # 5 ms after
+    z_abl[j], z_coag[j] = ablation_depth(result), coagulation_depth(result)  # on the beam axis, both from the surface
     println(F / 1e4, " J/cm²: ablation depth ", round(z_abl[j] * 1e6, digits = 1), " µm, coagulation depth ",
             round(z_coag[j] * 1e6, digits = 1), " µm, of which ", round((z_coag[j] - z_abl[j]) * 1e6, digits = 1),
             " µm left below the crater")
