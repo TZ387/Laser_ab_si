@@ -39,21 +39,25 @@ The first time, Julia compiles the plotting (GLMakie) and GPU (CUDA) packages, w
 using LaserAblation
 
 tissue = Tissue()                                    # human skin, with the paper's values
-laser = Laser(fluence = 0.6e4, duration = 300e-6)    # one pulse of 0.6 J/cm² lasting 300 µs
+laser = Laser(fluence = 0.6J/cm^2, duration = 300µs) # one pulse of 0.6 J/cm² lasting 300 µs
 
 res = run_simulation(tissue, laser;
-                     t_end = 5.3e-3,                 # simulate until 5.3 ms, i.e. 5 ms after the pulse
-                     dt = 1e-6,                      # time step: 1 µs
-                     Lz = 200e-6, nz = 400,          # 200 µm of tissue, in 400 layers of 0.5 µm
-                     probes = [0, 10e-6, 20e-6])     # record the temperature at these depths
+                     t_end = 5.3ms,                  # simulate until 5.3 ms, i.e. 5 ms after the pulse
+                     dt = 1µs,                       # time step
+                     Lz = 200µm, nz = 400,           # 200 µm of tissue, in 400 layers of 0.5 µm
+                     probes = [0, 10µm, 20µm])       # record the temperature at these depths
 
-coagulation_depth(res)                               # depth of the thermal damage [m]
+coagulation_depth(res) / µm                          # depth of the thermal damage, in µm
 plot_results(res)                                    # plots of the temperatures and the damage
 ```
 
 This is a 1D simulation: the beam is taken to be uniform and much wider than the heated layer, and the temperature is computed along a line into the tissue. [Beam shape and size](#beam-shape-and-size-3d) explains how to simulate a beam of finite size in 3D.
 
-**Units.** All values are in SI units: metres, seconds, J/m² for fluences and W/m² for intensities. Note that fluences are in J/m², not J/cm²: 1 J/cm² = 10⁴ J/m², so 0.6 J/cm² is `0.6e4`. Temperatures are in °C.
+**Units.** Write values with their units, as above: `0.6J/cm^2`, `300µs`, `200µm`, or `3000/cm` for an absorption coefficient. The package provides the units `cm`, `mm`, `µm`, `ms`, `µs`, `J`, `mJ` and `MPa`. To type `µ`, use `\mu` and Tab in the Julia REPL or VS Code.
+
+- A number without a unit is in SI units: metres, seconds, J/m² for fluences and W/m² for intensities. So `0.6J/cm^2` and `6000` are the same fluence.
+- Results are in SI units too. To convert one, divide it by the unit: `coagulation_depth(res) / µm` gives the depth in µm, and `F / (J/cm^2)` a fluence in J/cm².
+- Temperatures are in °C.
 
 ## Examples
 
@@ -74,19 +78,19 @@ The scripts in [Examples/](Examples) are meant to be run and modified. Each one 
 
 ### Tissue
 
-`Tissue()` holds the tissue properties. The defaults are the values for human skin from the paper's Table 1, plus properties of water, water vapour and blood (the blood values are from the IT'IS Foundation tissue database). Any value can be changed with a keyword, e.g. `Tissue(mu = 250e3, sigma_c = 3e6)`. The symbols are those used in the [Model](#model).
+`Tissue()` holds the tissue properties. The defaults are the values for human skin from the paper's Table 1, plus properties of water, water vapour and blood (the blood values are from the IT'IS Foundation tissue database). Any value can be changed with a keyword, e.g. `Tissue(mu = 2500/cm, sigma_c = 3MPa)`. Plain numbers are in the unit given in the table. The symbols are those used in the [Model](#model).
 
 | Field | Symbol | Default | Unit | Meaning |
 |---|---|---|---|---|
 | `w` | $w$ | 0.70 | | Water content (mass fraction) |
-| `mu` | $\mu$ | 300e3 | 1/m | Absorption coefficient (300 mm⁻¹), or a [function of temperature](#absorption-that-changes-with-temperature) |
+| `mu` | $\mu$ | `3000/cm` | | Absorption coefficient, or a [function of temperature](#absorption-that-changes-with-temperature) |
 | `rho` | $\rho$ | 1100 | kg/m³ | Density |
 | `k` | $k$ | 0.42 | W/(m·K) | Thermal conductivity |
 | `cs` | $c_s$ | 1700 | J/(kg·K) | Specific heat of the solid (non-water) component |
-| `E1` | $E_1$ | 0.5e6 | Pa | Young's modulus at small strain |
-| `E2` | $E_2$ | 48e6 | Pa | Young's modulus above 100 % strain |
+| `E1` | $E_1$ | `0.5MPa` | | Young's modulus at small strain |
+| `E2` | $E_2$ | `48MPa` | | Young's modulus above 100 % strain |
 | `nu` | $\nu$ | 0.5 | | Poisson's ratio |
-| `sigma_c` | $\sigma_c$ | 3.7e6 | Pa | Ultimate tensile strength |
+| `sigma_c` | $\sigma_c$ | `3.7MPa` | | Ultimate tensile strength |
 | `A` | $A$ | 3.1e98 | 1/s | Arrhenius frequency factor, for the thermal damage |
 | `Ea` | $E_a$ | 6.28e5 | J/mol | Arrhenius activation energy, for the thermal damage |
 | `rho_w` | $\rho_w$ | 1000 | kg/m³ | Density of liquid water |
@@ -107,30 +111,30 @@ The second argument of `run_simulation`, called `laser` in the examples, sets ho
 
 | Field | Default | Meaning |
 |---|---|---|
-| `fluence` | required | Fluence of one pulse [J/m²] |
-| `duration` | required | Duration of one pulse [s] |
+| `fluence` | required | Fluence of one pulse |
+| `duration` | required | Duration of one pulse |
 | `n_pulses` | 1 | Number of pulses |
 | `rep_rate` | 0 | Repetition rate [Hz]; needed when `n_pulses > 1` |
-| `delay` | 0 | Start of the first pulse [s] |
+| `delay` | 0 | Start of the first pulse |
 
 ```julia
-laser = Laser(fluence = 0.6e4, duration = 300e-6)                                   # one pulse
-laser = Laser(fluence = 0.6e4, duration = 300e-6, n_pulses = 10, rep_rate = 10.0)   # 10 pulses at 10 Hz (Example 3)
+laser = Laser(fluence = 0.6J/cm^2, duration = 300µs)                                  # one pulse
+laser = Laser(fluence = 0.6J/cm^2, duration = 300µs, n_pulses = 10, rep_rate = 10.0)  # 10 pulses at 10 Hz (Example 3)
 ```
 
-**2. A function of time**, for a pulse of any other shape: the intensity [W/m²] at the time `t` [s]. For example, a sin² pulse with fluence `F` and duration `τ` (Example 4):
+**2. A function of time**, for a pulse of any other shape: it gives the intensity in W/m² at the time `t` in seconds. For example, a sin² pulse with fluence `F` and duration `τ` (Example 4):
 
 ```julia
-F, τ = 0.6e4, 300e-6                                      # fluence [J/m²] and duration [s]
+F, τ = 0.6J/cm^2, 300µs                                   # fluence and duration
 laser = t -> t <= τ ? 2F / τ * sin(π * t / τ)^2 : 0.0
 ```
 
 The function is evaluated at the middle of each time step, so `dt` should be short compared with how fast the pulse changes.
 
-**3. A vector of intensities** [W/m²], one per time step, such as a measured pulse shape resampled to the time step. Element `n` is the intensity from `(n - 1)dt` to `n dt`, and after the end of the vector the intensity is zero. For example, the same sin² pulse:
+**3. A vector of intensities** in W/m², one per time step, such as a measured pulse shape resampled to the time step. Element `n` is the intensity from `(n - 1)dt` to `n dt`, and after the end of the vector the intensity is zero. For example, the same sin² pulse:
 
 ```julia
-dt = 1e-6                                                 # the time step of run_simulation [s]
+dt = 1µs                                                  # the time step of run_simulation
 laser = [2F / τ * sin(π * (n - 0.5) * dt / τ)^2 for n in 1:round(Int, τ / dt)]
 ```
 
@@ -142,18 +146,18 @@ For a function or a vector, the fluence is the integral of the intensity over ti
 
 | Keyword | Default | Meaning |
 |---|---|---|
-| `t_end` | required | End of the simulation [s] |
-| `dt` | required | Time step [s] |
-| `Lz`, `nz` | required | Depth of the simulated tissue [m], and the number of layers it is divided into |
-| `Lx`, `Ly`, `nx`, `ny` | 0, 0, 1, 1 | Width of the simulated tissue in x and y [m], and the number of cells in each direction; the defaults give a 1D simulation |
-| `beam` | uniform | Beam profile: a function of the position `(x, y)` [m] relative to the beam axis, with a maximum of 1 |
+| `t_end` | required | End of the simulation, e.g. `5.3ms` |
+| `dt` | required | Time step, e.g. `1µs` |
+| `Lz`, `nz` | required | Depth of the simulated tissue, e.g. `200µm`, and the number of layers it is divided into |
+| `Lx`, `Ly`, `nx`, `ny` | 0, 0, 1, 1 | Width of the simulated tissue in x and y, and the number of cells in each direction; the defaults give a 1D simulation |
+| `beam` | uniform | Beam profile: a function of the position `(x, y)` relative to the beam axis, with a maximum of 1 |
 | `T_initial` | 36 | Initial temperature [°C] |
 | `h_air`, `T_air` | 0, `T_initial` | Cooling of the surface by air: heat transfer coefficient [W/(m²·K)] and air temperature [°C] |
-| `perfusion`, `T_blood` | 0, `T_initial` | Blood perfusion rate [1/s], a number or a function of depth [m], and blood temperature [°C] |
+| `perfusion`, `T_blood` | 0, `T_initial` | Blood perfusion rate [1/s], a number or a function of depth, and blood temperature [°C] |
 | `stop_at_ablation` | `false` | Stop when ablation starts, as in the paper |
-| `probes` | none | Where to record the temperature over time: depths [m] on the beam axis, or points `(x, y, z)` [m] |
+| `probes` | none | Where to record the temperature over time: depths on the beam axis, e.g. `[0, 10µm]`, or points `(x, y, z)` |
 | `record_every` | 1 | Interval, in time steps, at which the probes are recorded |
-| `snapshots` | none | Times [s] at which to save the whole temperature field |
+| `snapshots` | none | Times at which to save the whole temperature field |
 | `frames` | 0 | Number of time-lapse frames, for `plot_timelapse` (100 with `live = true`) |
 | `live` | `false` | Show the time-lapse while the simulation runs |
 | `use_gpu` | `false` | Run on an NVIDIA GPU |
@@ -170,7 +174,7 @@ The simulated tissue is a box, `Lx` × `Ly` wide and `Lz` deep, divided into `nx
 
 ### Results
 
-`run_simulation` returns a result `res` with the following fields. Quantities over the whole box are arrays indexed `[x, y, z]`, with the cell centres in `res.x`, `res.y` and `res.z` [m].
+`run_simulation` returns a result `res` with the following fields. Quantities over the whole box are arrays indexed `[x, y, z]`, with the cell centres in `res.x`, `res.y` and `res.z` [m]. The results are in SI units; divide by a unit to convert them, e.g. `res.z / µm`.
 
 | Field | Contents |
 |---|---|
@@ -189,10 +193,10 @@ Ablated tissue is `NaN` in `res.T`, `res.T_snapshot` and the probes, while `res.
 Functions for working with results:
 
 ```julia
-coagulation_depth(res)                 # depth of the coagulated tissue on the beam axis [m]
-coagulation_depth(res; x = 0.3e-3)     # the same in the column nearest to x = 0.3 mm, y = 0
-ablation_depth(res)                    # depth of the ablated tissue on the beam axis [m]
-ablation_threshold(tissue, laser; dt = 1e-6, Lz = 200e-6, nz = 400)   # lowest fluence that ablates [J/m²]
+coagulation_depth(res) / µm            # depth of the coagulated tissue on the beam axis, in µm
+coagulation_depth(res; x = 0.3mm) / µm # the same in the column nearest to x = 0.3 mm, y = 0
+ablation_depth(res) / µm               # depth of the ablated tissue on the beam axis, in µm
+ablation_threshold(tissue, laser; dt = 1µs, Lz = 200µm, nz = 400) / (J/cm^2)   # lowest fluence that ablates, in J/cm²
 ablation_temperature(tissue)           # temperature at which ablation starts [°C]: 265 °C for skin
 cavity_state(tissue, 200.0)            # pressure, volume and vapour fraction of the tissue water at 200 °C
 ```
@@ -204,11 +208,11 @@ The coagulation depth is measured from the original surface, so it includes the 
 By default the beam is uniform and infinitely wide, and the simulation is 1D. For a beam of finite size, give its profile as `beam`, together with the width of the box (`Lx`, `Ly`) and the number of cells across it (`nx`, `ny`):
 
 ```julia
-w = 0.5e-3                                             # 1/e² radius of a Gaussian beam [m]
+w = 0.5mm                                              # 1/e² radius of a Gaussian beam
 res = run_simulation(tissue, laser; beam = gaussian(w),
-                     Lx = 2e-3, Ly = 2e-3, nx = 80, ny = 80,                # 2 mm × 2 mm; a quarter is computed
-                     t_end = 2.3e-3, dt = 1e-6, Lz = 100e-6, nz = 200, probes = [0, (w, 0, 0)])
-coagulation_depth(res; x = 0.3e-3)                     # [m], in the column nearest to x = 0.3 mm, y = 0
+                     Lx = 2mm, Ly = 2mm, nx = 80, ny = 80,                  # a quarter is computed
+                     t_end = 2.3ms, dt = 1µs, Lz = 100µm, nz = 200, probes = [0, (w, 0, 0)])
+coagulation_depth(res; x = 0.3mm) / µm                 # in the column nearest to x = 0.3 mm, y = 0
 ```
 
 The profile gives the intensity relative to its peak, so the `fluence` of the laser is the peak fluence. The pulse energy is the fluence integrated over the profile, e.g. $\pi w^2 F/2$ for a Gaussian beam of radius $w$ and peak fluence $F$. The available profiles ([src/Beam.jl](src/Beam.jl)) are:
@@ -228,12 +232,12 @@ Any other Julia function of `(x, y)` with a maximum of 1 works too, such as an a
 Several beams, each with its own timing and profile, are given as a list of pairs `laser => beam` instead of the laser. For example, three spots that a scanner fires one after another, each starting at its `delay`:
 
 ```julia
-spot = super_gaussian(100e-6, 6)
+spot = super_gaussian(100µm, 6)
 at(x0, y0) = (x, y) -> spot(x - x0, y - y0)             # the spot centred at (x0, y0)
-pulse(delay) = Laser(fluence = 0.6e4, duration = 300e-6, delay = delay)
-beams = [pulse(0.0) => at(-250e-6, 0), pulse(0.4e-3) => at(0, 0), pulse(0.8e-3) => at(250e-6, 0)]
-res = run_simulation(tissue, beams; Lx = 0.9e-3, Ly = 0.9e-3, nx = 36, ny = 36,
-                     t_end = 1.4e-3, dt = 1e-6, Lz = 80e-6, nz = 160)
+pulse(delay) = Laser(fluence = 0.6J/cm^2, duration = 300µs, delay = delay)
+beams = [pulse(0.0) => at(-250µm, 0), pulse(0.4ms) => at(0, 0), pulse(0.8ms) => at(250µm, 0)]
+res = run_simulation(tissue, beams; Lx = 0.9mm, Ly = 0.9mm, nx = 36, ny = 36,
+                     t_end = 1.4ms, dt = 1µs, Lz = 80µm, nz = 160)
 ```
 
 The intensities of all beams add up, so beams may also overlap in time or in space. Spots that are fired together, as one pulse, can also be given as a single beam whose profile is the sum of the spots. Example 7 shows both.
@@ -243,12 +247,12 @@ The intensities of all beams add up, so beams may also overlap in time or in spa
 By default, as in the paper, the surface is insulated and no blood flows through the tissue. Both can be switched on:
 
 - **Air:** with `h_air` [W/(m²·K)], the surface loses heat to air at `T_air` [°C]. In still air, `h_air` is about 10. `h_air = Inf` holds the surface at `T_air`.
-- **Blood:** with `perfusion` [1/s], blood at `T_blood` [°C] flows through the tissue and carries heat away. In the dermis the rate is about 0.5–2 × 10⁻³ s⁻¹. It can be a function of depth [m], to leave out layers without blood vessels, such as the epidermis:
+- **Blood:** with `perfusion` [1/s], blood at `T_blood` [°C] flows through the tissue and carries heat away. In the dermis the rate is about 0.5–2 × 10⁻³ s⁻¹. It can be a function of depth, to leave out layers without blood vessels, such as the epidermis:
 
 ```julia
 res = run_simulation(tissue, laser; h_air = 10.0,
-                     perfusion = z -> 0.1e-3 < z < 1.5e-3 ? 1.25e-3 : 0.0,   # perfused dermis below the epidermis
-                     t_end = 60.0, dt = 0.02, Lz = 10e-3, nz = 100)
+                     perfusion = z -> 0.1mm < z < 1.5mm ? 1.25e-3 : 0.0,     # perfused dermis below the epidermis
+                     t_end = 60.0, dt = 20ms, Lz = 10mm, nz = 100)
 ```
 
 `T_air` and `T_blood` default to `T_initial`. The tissue is then in equilibrium before the laser fires, and the air and the blood carry away only the heat of the laser. With other values, the temperature changes even without the laser.
@@ -260,10 +264,10 @@ In reality, tissue is not at a uniform temperature before a treatment. Below 100
 `mu` can also be a function of temperature [°C]. Water absorbs less at 2.94 µm as it heats up; a fit to the measurements of Shori et al. (explained [in the Model](#temperature-dependent-absorption)) is:
 
 ```julia
-tissue = Tissue(mu = T -> T <= 80 ? 943e3 : 943e3 / (1 + (T - 80) / 102))
+tissue = Tissue(mu = T -> T <= 80 ? 9430/cm : 9430/cm / (1 + (T - 80) / 102))
 ```
 
-Such a function should not start from the paper's 300 mm⁻¹, which already includes the drop at high temperatures. With a temperature-dependent `mu`, the absorbed light is recomputed in every time step, which makes each step 60 to 80 % slower on the CPU.
+Such a function should not start from the paper's 3000 cm⁻¹, which already includes the drop at high temperatures. With a temperature-dependent `mu`, the absorbed light is recomputed in every time step, which makes each step 60 to 80 % slower on the CPU.
 
 ### Plots and videos
 
@@ -324,7 +328,7 @@ Inside the tissue, the light is absorbed according to Beer's law:
 
 $$I(x, y, z, t) = I_0(t)\, f(x, y)\, e^{-\mu z},$$
 
-where $\mu$ is the absorption coefficient. For skin at 2.94 µm the paper takes 300 mm⁻¹, so most of the light is absorbed within $1/\mu \approx$ 3.3 µm of the surface. Over so short a distance a beam does not change its shape, so the light is taken to travel straight down. Focusing, divergence and the angle of incidence matter only through the profile $f$ at the surface. Reflection at the surface and scattering are not modelled: $I_0 f$ is the intensity that enters the tissue.
+where $\mu$ is the absorption coefficient. For skin at 2.94 µm the paper takes 3000 cm⁻¹ (300 mm⁻¹), so most of the light is absorbed within $1/\mu \approx$ 3.3 µm of the surface. Over so short a distance a beam does not change its shape, so the light is taken to travel straight down. Focusing, divergence and the angle of incidence matter only through the profile $f$ at the surface. Reflection at the surface and scattering are not modelled: $I_0 f$ is the intensity that enters the tissue.
 
 The light absorbed in a thin layer turns into heat there. The heat source per unit volume is therefore
 
@@ -435,13 +439,13 @@ Water absorbs less at 2.94 µm as it heats up, because its O–H absorption band
 
 Their data, read off their Fig. 10 (whose fluence is half the peak fluence of the beam), are fitted much better by a coefficient that stays at 12,250 cm⁻¹ up to about 80 °C and then falls as $1/[1 + (T - 80\ °{\rm C})/102\ {\rm K}]$. This fit has a sixth of the rms deviation of theirs, and a bend anywhere from 60 to 90 °C fits about as well. Heating water by 102 K takes 0.43 kJ/cm³, close to their $E_{\rm sat}$. Scaled by the volume fraction of water in skin, $w\rho/\rho_w$ = 0.77, this gives
 
-$$\mu(T) = \frac{943\ {\rm mm^{-1}}}{1 + \max(T - 80\ °{\rm C},\ 0)/102\ {\rm K}},$$
+$$\mu(T) = \frac{9430\ {\rm cm^{-1}}}{1 + \max(T - 80\ °{\rm C},\ 0)/102\ {\rm K}},$$
 
-which drops to 336 mm⁻¹ at the ablation temperature.
+which drops to 3360 cm⁻¹ at the ablation temperature.
 
-The paper's constant 300 mm⁻¹ is an effective value, measured during ablation, which already contains this drop. A $\mu(T)$ must therefore start from the value at low intensity, not from 300 mm⁻¹, or the drop is counted twice.
+The paper's constant 3000 cm⁻¹ is an effective value, measured during ablation, which already contains this drop. A $\mu(T)$ must therefore start from the value at low intensity, not from 3000 cm⁻¹, or the drop is counted twice.
 
-Compared with the constant 300 mm⁻¹, this $\mu(T)$:
+Compared with the constant 3000 cm⁻¹, this $\mu(T)$:
 
 - heats the surface more: to 252 instead of 226 °C at 0.6 J/cm² in 300 µs;
 - lowers the ablation threshold by 23, 11 and 5 % at 50, 300 and 1200 µs, and so ablates about 1 µm deeper at the same fluence;
@@ -553,7 +557,7 @@ the 3D form of (13). This is roughly the time heat needs to diffuse across one c
 - **Ablation threshold** (`ablation_threshold`): the lowest peak fluence at which ablation starts, for a given shape of the intensity in time and a given beam profile.
   - For a `Laser`, it is the fluence of one pulse. An intensity function or vector keeps its shape and is scaled, and the threshold is the fluence it delivers up to `t_end`.
   - Each trial stops at the onset of ablation (`stop_at_ablation = true`) or at `t_end`. `t_end` defaults to the end of the last pulse or of the vector, and must be given for a function. Later times are not needed, because without a heat source the maximum temperature can only fall.
-  - Starting from 1 J/cm², the fluence is doubled until ablation occurs, and then bisected down to `tol` (default 1 J/m², i.e. 10⁻⁴ J/cm²).
+  - Starting from 1 J/cm², the fluence is doubled until ablation occurs, and then bisected down to `tol` (default 10⁻⁴ J/cm²).
 
 ### Notes on the implementation
 
