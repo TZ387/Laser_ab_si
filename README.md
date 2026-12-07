@@ -99,22 +99,42 @@ The scripts in [Examples/](Examples) are meant to be run and modified. Each one 
 | `rho_b` | $\rho_b$ | 1050 | kg/m³ | Density of blood |
 | `cb` | $c_b$ | 3617 | J/(kg·K) | Specific heat of blood |
 
-### Laser
+### Laser pulses
 
-`Laser` describes a flat-top pulse, or a train of identical pulses:
+The second argument of `run_simulation`, called `laser` in the examples, sets how the laser intensity changes over time. It can be given in three ways.
+
+**1. A `Laser`: flat-top pulses.** A single pulse, or a train of identical pulses:
 
 | Field | Default | Meaning |
 |---|---|---|
-| `fluence` | required | Fluence of one pulse [J/m²]; for a beam of finite size, the [peak fluence](#beam-shape-and-size-3d) |
+| `fluence` | required | Fluence of one pulse [J/m²] |
 | `duration` | required | Duration of one pulse [s] |
 | `n_pulses` | 1 | Number of pulses |
 | `rep_rate` | 0 | Repetition rate [Hz]; needed when `n_pulses > 1` |
 | `delay` | 0 | Start of the first pulse [s] |
 
-Instead of a `Laser`, a pulse of any other temporal shape can be given as the intensity [W/m²] at the peak of the beam (Example 4):
+```julia
+laser = Laser(fluence = 0.6e4, duration = 300e-6)                                   # one pulse
+laser = Laser(fluence = 0.6e4, duration = 300e-6, n_pulses = 10, rep_rate = 10.0)   # 10 pulses at 10 Hz (Example 3)
+```
 
-- a function of time [s], such as `t -> t < 300e-6 ? 2e7 : 0.0`;
-- a vector whose element `n` is the intensity from `(n - 1)dt` to `n dt`. After its end, the intensity is zero.
+**2. A function of time**, for a pulse of any other shape: the intensity [W/m²] at the time `t` [s]. For example, a sin² pulse with fluence `F` and duration `τ` (Example 4):
+
+```julia
+F, τ = 0.6e4, 300e-6                                      # fluence [J/m²] and duration [s]
+laser = t -> t <= τ ? 2F / τ * sin(π * t / τ)^2 : 0.0
+```
+
+The function is evaluated at the middle of each time step, so `dt` should be short compared with how fast the pulse changes.
+
+**3. A vector of intensities** [W/m²], one per time step, such as a measured pulse shape resampled to the time step. Element `n` is the intensity from `(n - 1)dt` to `n dt`, and after the end of the vector the intensity is zero. For example, the same sin² pulse:
+
+```julia
+dt = 1e-6                                                 # the time step of run_simulation [s]
+laser = [2F / τ * sin(π * (n - 0.5) * dt / τ)^2 for n in 1:round(Int, τ / dt)]
+```
+
+For a function or a vector, the fluence is the integral of the intensity over time. For a beam of finite size, the fluence and the intensity are those at the [peak of the beam](#beam-shape-and-size-3d).
 
 ### Running a simulation
 
