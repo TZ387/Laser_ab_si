@@ -193,7 +193,7 @@ function run_simulation(m::Tissue, l, ::Type{A}; t_end, dt, Lz, nz, Lx = 0.0, Ly
     # An absorption coefficient [1/m] that depends on the temperature is tabulated over the temperatures [K] the tissue
     # can reach, so that any function works, also on the GPU, whose kernels get the tissue without it
     Ts = range(min(T_initial, T_air, T_blood) + T_K, T_abl, length = 1001)
-    μ_table = A(m.mu isa Real ? [m.mu] : m.mu.(Ts .- T_K))
+    μ_table = A(m.mu isa Real ? [m.mu] : Float64.(m.mu.(Ts .- T_K)))  # Float64 also when it returns integers
     m_step = Tissue((f == :mu ? 0.0 : getfield(m, f) for f in fieldnames(Tissue))...)
     Ea_R = m.Ea / R_gas
     probes = [p isa Real ? (0.0, 0.0, float(p)) : float.(Tuple(p)) for p in probes]
