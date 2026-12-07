@@ -11,12 +11,25 @@ function probe_markers!(ax, probes, dims)
     text!(ax, points, text = string.(eachindex(probes)), color = :red, overdraw = true)
 end
 
+# Tooltip of the data inspector for a map or slices of `values`, an array or an observable, on the cell centres
+# [µm]: the centre of the cell under the mouse at p and its value
+function cell_label(centres, values, label)
+    return function (plot, _, p)
+        p = inv(plot.model[]) * Point4(p..., 1)  # Axis3 scales the data to its box
+        c = nearest.(centres, Tuple(p)[eachindex(centres)])
+        text = ["$name = $(round(x[i], digits = 1)) µm" for (name, x, i) in zip(("x", "y", "Depth"), centres, c)]
+        return join([text; "$label = $(round(to_value(values)[c...], sigdigits = 4))"], "\n")
+    end
+end
+
 # Three orthogonal slices through `values`, an array or an observable, on the cell centres x, y, z [µm], with sliders
-# at controls to move them. Returns the axis and the slice indices, as observables.
+# at controls to move them and a tooltip with the value under the mouse. Returns the axis and the slice indices, as
+# observables.
 function slices!(pos, controls, x, y, z, values; colorrange, label)
     ax = Axis3(pos[1, 1], xlabel = "x (µm)", ylabel = "y (µm)", zlabel = "Depth (µm)", zreversed = true,
                protrusions = (70, 30, 30, 30))  # room for the depth label
-    plt = volumeslices!(ax, x, y, z, values; colorrange)
+    plt = volumeslices!(ax, x, y, z, values; colorrange, inspector_label = cell_label((x, y, z), values, label))
+    DataInspector(ax)
     Colorbar(pos[1, 2]; limits = colorrange, label)
     format(c) = i -> "$(round(c[i], digits = 1)) µm"
     sliders = SliderGrid(controls,
@@ -37,8 +50,10 @@ function zone_lines!(ax, x, y, z, T, D, A, ix, iy, T0)
     coagulated(i, j) = depth(D[][i, j])
     ablated(i, j) = depth(A[][i, j])
     for (zone, linestyle) in ((boiled, :dash), (coagulated, :solid), (ablated, :dot))
-        lines!(ax, lift((i, _...) -> Point3f.(x[i], y, zone.(i, eachindex(y))), ix, T, D, A); color = :white, linestyle)
-        lines!(ax, lift((j, _...) -> Point3f.(x, y[j], zone.(eachindex(x), j)), iy, T, D, A); color = :white, linestyle)
+        lines!(ax, lift((i, _...) -> Point3f.(x[i], y, zone.(i, eachindex(y))), ix, T, D, A); color = :white, linestyle,
+               inspectable = false)  # would hide the tooltip of the slices near the outlines
+        lines!(ax, lift((j, _...) -> Point3f.(x, y[j], zone.(eachindex(x), j)), iy, T, D, A); color = :white, linestyle,
+               inspectable = false)
     end
 end
 
@@ -48,7 +63,7 @@ end
 Temperature at the probes over time, and the temperature and thermal damage profiles on the beam axis. With a lateral
 extent of the domain also the peak temperature in three slices that sliders move, with the boiled, coagulated and
 ablated zones, maps of the delivered fluence and the ablation and coagulation depths, and the ablated and coagulated
-volumes.
+volumes. The mouse over a slice or map shows the position and value of the cell under it.
 """
 function plot_results(res::SimulationResult)
     lateral = length(res.x) > 1 && length(res.y) > 1
@@ -91,21 +106,25 @@ function plot_results(res::SimulationResult)
     probe_markers!(ax, res.probes, (1, 2, 3))
 
     ax = Axis(fig[2, 3][1, 1], xlabel = "x (µm)", ylabel = "y (µm)", aspect = DataAspect(), title = "Delivered fluence")
-    hm = heatmap!(ax, x, y, res.fluence)
+    label = "Fluence (J/cm²)"
+    hm = heatmap!(ax, x, y, res.fluence, inspector_label = cell_label((x, y), res.fluence, label))
     probe_markers!(ax, res.probes, (1, 2))
-    Colorbar(fig[2, 3][1, 2], hm, label = "Fluence (J/cm²)")
+    Colorbar(fig[2, 3][1, 2], hm; label)
 
     volume = sum(res.ablation_depth) * (res.x[2] - res.x[1]) * (res.y[2] - res.y[1])
     ax = Axis(fig[3, 3][1, 1], xlabel = "x (µm)", ylabel = "y (µm)", aspect = DataAspect(),
               title = "Ablation depth; ablated volume $(round(volume / mm^3, sigdigits = 3)) mm³")
-    hm = heatmap!(ax, x, y, res.ablation_depth ./ µm, colorrange = (0, max(maximum(res.ablation_depth) / µm, 1)))
-    Colorbar(fig[3, 3][1, 2], hm, label = "Ablation depth (µm)")
+    A, label = res.ablation_depth ./ µm, "Ablation depth (µm)"
+    hm = heatmap!(ax, x, y, A, colorrange = (0, max(maximum(A), 1)), inspector_label = cell_label((x, y), A, label))
+    Colorbar(fig[3, 3][1, 2], hm; label)
 
     volume = count(>=(0.5), res.Omega) * prod(c[2] - c[1] for c in (res.x, res.y, res.z))
     ax = Axis(fig[4, 3][1, 1], xlabel = "x (µm)", ylabel = "y (µm)", aspect = DataAspect(),
               title = "Coagulation depth; coagulated volume $(round(volume / mm^3, sigdigits = 3)) mm³")
-    hm = heatmap!(ax, x, y, depth, colorrange = (0, max(maximum(depth), 1)))
-    Colorbar(fig[4, 3][1, 2], hm, label = "Coagulation depth (µm)")
+    label = "Coagulation depth (µm)"
+    hm = heatmap!(ax, x, y, depth, colorrange = (0, max(maximum(depth), 1)),
+                  inspector_label = cell_label((x, y), depth, label))
+    Colorbar(fig[4, 3][1, 2], hm; label)
     return fig
 end
 
@@ -215,7 +234,7 @@ end
 
 Three orthogonal slices through a field of `res` given by `data`, such as `res.T_peak`, `res.T`,
 `res.T_snapshot[:, :, :, k]` or the fractional damage `1 .- exp.(-res.Omega)`, with sliders to move them. The depth is
-stretched relative to x and y.
+stretched relative to x and y. The mouse over a slice shows the position and value of the cell under it.
 """
 function plot_slices(res::SimulationResult, data = res.T_peak; label = "Peak temperature (°C)")
     fig = Figure(size = (900, 850))
