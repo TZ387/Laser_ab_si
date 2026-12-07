@@ -5,11 +5,11 @@ using GLMakie
 tissue = Tissue()  # human skin, paper Table 1
 
 laser = Laser(
-    fluence = 0.6J/cm^2,  # Peak fluence, on the beam axis
+    fluence = 0.6,        # Peak fluence, on the beam axis [J/cm²]
     duration = 300µs,     # Pulse duration
 )
 
-w = 0.3mm                       # Beam radius
+w = 0.03                       # Beam radius [cm]
 beam = super_gaussian(w, 6)    # Beam profile: flat top with soft edges, 1/e² radius w
 # beam = gaussian(w)           # Gaussian, 1/e² radius w
 # beam = gaussian(w, w / 2)    # elliptical Gaussian, 1/e² radii in x and y
@@ -19,8 +19,8 @@ beam = super_gaussian(w, 6)    # Beam profile: flat top with soft edges, 1/e² r
 
 res = run_simulation(tissue, laser;
     beam,
-    Lx = 0.9mm,           # Size of the domain in x, from -Lx/2 to Lx/2 around the beam axis,
-    Ly = 0.9mm,           # in y,
+    Lx = 0.09,            # Size of the domain [cm] in x, from -Lx/2 to Lx/2 around the beam axis,
+    Ly = 0.09,            # in y,
     Lz = 80µm,            # and in depth
     nx = 60,              # Number of cells in x (15 µm each); a beam symmetric about x = 0 is computed on half of them
     ny = 60,              # in y
@@ -36,7 +36,7 @@ res = run_simulation(tissue, laser;
 )
 
 E = sum(res.fluence) * (res.x[2] - res.x[1]) * (res.y[2] - res.y[1])  # delivered to the domain
-println("Pulse energy:             ", round(E / mJ, digits = 2), " mJ")
+println("Pulse energy:             ", round(E * 1e3, digits = 2), " mJ")
 println("Peak temperature:         ", round(maximum(res.T_peak), digits = 1), " °C")
 println("Coagulation depth:        ", round(coagulation_depth(res) / µm, digits = 1), " µm on the axis, ",
         round(coagulation_depth(res; x = 0.8w) / µm, digits = 1), " µm at x = 0.8 w")

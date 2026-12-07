@@ -4,7 +4,7 @@ using LaserAblation
 tissue = Tissue()  # human skin, paper Table 1
 
 laser = Laser(
-    fluence = 0.6J/cm^2,  # Fluence of one pulse
+    fluence = 0.6,        # Fluence of one pulse [J/cm²]
     duration = 300µs,     # Pulse duration
     n_pulses = 10,        # Number of pulses
     rep_rate = 10.0,      # Repetition rate [Hz]

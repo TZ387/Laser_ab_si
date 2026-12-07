@@ -1,10 +1,10 @@
 # Single Er:YAG pulse on human skin (paper Figs. 4 to 6)
 using LaserAblation
 
-tissue = Tissue()  # human skin, paper Table 1; change values with keywords, e.g. Tissue(mu = 2500/cm, sigma_c = 3MPa)
+tissue = Tissue()  # human skin, paper Table 1; change values with keywords, e.g. Tissue(mu = 2500, sigma_c = 3.0) [1/cm, MPa]
 
 laser = Laser(
-    fluence = 0.6J/cm^2,  # Fluence
+    fluence = 0.6,        # Fluence [J/cm²]
     duration = 300µs,     # Pulse duration
 )
 

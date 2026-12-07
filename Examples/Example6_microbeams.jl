@@ -5,7 +5,7 @@ using GLMakie
 tissue = Tissue()  # human skin, paper Table 1
 
 laser = Laser(
-    fluence = 0.6J/cm^2,  # Peak fluence of each microbeam
+    fluence = 0.6,        # Peak fluence of each microbeam [J/cm²]
     duration = 300µs,     # Pulse duration
 )
 
@@ -15,8 +15,8 @@ beam = (x, y) -> sum(spot(x - i * pitch, y - j * pitch) for i in -1:1, j in -1:1
 
 res = run_simulation(tissue, laser;
     beam,
-    Lx = 0.8mm,           # Size of the domain in x, from -Lx/2 to Lx/2 around the axis,
-    Ly = 0.8mm,           # in y,
+    Lx = 0.08,            # Size of the domain [cm] in x, from -Lx/2 to Lx/2 around the axis,
+    Ly = 0.08,            # in y,
     Lz = 60µm,            # and in depth
     nx = 80,              # Number of cells in x (10 µm each); a symmetric array is computed on half of them
     ny = 80,              # in y

@@ -6,7 +6,7 @@ reference_lines!(ax, m) = hlines!(ax, [m.T0, ablation_temperature(m)], color = :
 # Numbered probe markers, at the coordinates dims of the probes, e.g. (1, 2) for a map over the surface
 function probe_markers!(ax, probes, dims)
     isempty(probes) && return
-    points = [Point{length(dims), Float32}(p[collect(dims)] .* 1e6) for p in probes]
+    points = [Point{length(dims), Float32}(p[collect(dims)] ./ µm) for p in probes]
     scatter!(ax, points, color = :red, overdraw = true)
     text!(ax, points, text = string.(eachindex(probes)), color = :red, overdraw = true)
 end
@@ -53,12 +53,12 @@ volumes.
 function plot_results(res::SimulationResult)
     lateral = length(res.x) > 1 && length(res.y) > 1
     fig = Figure(size = (1500, lateral ? 1200 : 480))
-    z = res.z .* 1e6
+    z = res.z ./ µm
     i, j = nearest(res.x, 0), nearest(res.y, 0)
 
     ax = Axis(fig[1, 1], xlabel = "Time (ms)", ylabel = "Temperature (°C)", title = "Temperature at the probes")
     for (s, p) in enumerate(res.probes)
-        lines!(ax, res.t .* 1e3, res.T_probe[:, s], label = "$s: $(round.(p .* 1e6, digits = 1)) µm")
+        lines!(ax, res.t .* 1e3, res.T_probe[:, s], label = "$s: $(round.(p ./ µm, digits = 1)) µm")
     end
     reference_lines!(ax, res.tissue)
     isempty(res.probes) || axislegend(ax)
@@ -75,35 +75,35 @@ function plot_results(res::SimulationResult)
     lines!(ax, z, max.(res.Omega[i, j, :], 1e-4))  # the clamp keeps the log scale finite, below the visible range
     ylims!(ax, low = 1e-3)
     hlines!(ax, 0.5, color = :gray, linestyle = :dash)
-    vlines!(ax, coagulation_depth(res) * 1e6, color = :red, linestyle = :dash)
-    ablation_depth(res) > 0 && vlines!(ax, ablation_depth(res) * 1e6, color = :black, linestyle = :dot)
+    vlines!(ax, coagulation_depth(res) / µm, color = :red, linestyle = :dash)
+    ablation_depth(res) > 0 && vlines!(ax, ablation_depth(res) / µm, color = :black, linestyle = :dot)
 
     lateral || return fig
-    x, y = res.x .* 1e6, res.y .* 1e6
-    depth = [coagulation_depth(res.Omega[a, b, :], res.z) for a in eachindex(res.x), b in eachindex(res.y)] .* 1e6
+    x, y = res.x ./ µm, res.y ./ µm
+    depth = [coagulation_depth(res.Omega[a, b, :], res.z) for a in eachindex(res.x), b in eachindex(res.y)] ./ µm
     g = fig[2:4, 1:2]
     ax, (ix, iy, _) = slices!(g, g[2, 1:2], x, y, z, res.T_peak; colorrange = extrema(res.T_peak),
                               label = "Peak temperature (°C)")
     ax.title = "Peak temperature; boiled within the dashed lines, coagulated within the solid lines, ablated above " *
                "the dotted lines"
-    zone_lines!(ax, x, y, z, Observable(res.T_peak), Observable(depth), Observable(res.ablation_depth .* 1e6), ix, iy,
+    zone_lines!(ax, x, y, z, Observable(res.T_peak), Observable(depth), Observable(res.ablation_depth ./ µm), ix, iy,
                 res.tissue.T0)
     probe_markers!(ax, res.probes, (1, 2, 3))
 
     ax = Axis(fig[2, 3][1, 1], xlabel = "x (µm)", ylabel = "y (µm)", aspect = DataAspect(), title = "Delivered fluence")
-    hm = heatmap!(ax, x, y, res.fluence ./ 1e4)
+    hm = heatmap!(ax, x, y, res.fluence)
     probe_markers!(ax, res.probes, (1, 2))
     Colorbar(fig[2, 3][1, 2], hm, label = "Fluence (J/cm²)")
 
     volume = sum(res.ablation_depth) * (res.x[2] - res.x[1]) * (res.y[2] - res.y[1])
     ax = Axis(fig[3, 3][1, 1], xlabel = "x (µm)", ylabel = "y (µm)", aspect = DataAspect(),
-              title = "Ablation depth; ablated volume $(round(volume * 1e9, sigdigits = 3)) mm³")
-    hm = heatmap!(ax, x, y, res.ablation_depth .* 1e6, colorrange = (0, max(maximum(res.ablation_depth) * 1e6, 1)))
+              title = "Ablation depth; ablated volume $(round(volume / mm^3, sigdigits = 3)) mm³")
+    hm = heatmap!(ax, x, y, res.ablation_depth ./ µm, colorrange = (0, max(maximum(res.ablation_depth) / µm, 1)))
     Colorbar(fig[3, 3][1, 2], hm, label = "Ablation depth (µm)")
 
     volume = count(>=(0.5), res.Omega) * prod(c[2] - c[1] for c in (res.x, res.y, res.z))
     ax = Axis(fig[4, 3][1, 1], xlabel = "x (µm)", ylabel = "y (µm)", aspect = DataAspect(),
-              title = "Coagulation depth; coagulated volume $(round(volume * 1e9, sigdigits = 3)) mm³")
+              title = "Coagulation depth; coagulated volume $(round(volume / mm^3, sigdigits = 3)) mm³")
     hm = heatmap!(ax, x, y, depth, colorrange = (0, max(maximum(depth), 1)))
     Colorbar(fig[4, 3][1, 2], hm, label = "Coagulation depth (µm)")
     return fig
@@ -115,7 +115,7 @@ function timelapse_figure(m::Tissue, x, y, z, probes, t_end, colorrange)
     lateral = length(x) > 1 && length(y) > 1
     fig = Figure(size = (1200, lateral ? 1050 : 750))
     title = Observable("")
-    xs, ys, zs = x .* 1e6, y .* 1e6, z .* 1e6
+    xs, ys, zs = x ./ µm, y ./ µm, z ./ µm
     T = Observable(fill(Float32(colorrange[1]), length(xs), length(ys), length(zs)))
     D = Observable(zeros(length(xs), length(ys)))
     A = Observable(zeros(length(xs), length(ys)))
@@ -145,7 +145,7 @@ function timelapse_figure(m::Tissue, x, y, z, probes, t_end, colorrange)
         ax = Axis(fig[2, :], xlabel = "Time (ms)", ylabel = "Temperature (°C)", title = "Temperature at the probes",
                   height = 220)
         for (s, p) in enumerate(probes)
-            lines!(ax, curves[s], label = "$s: $(round.(p .* 1e6, digits = 1)) µm")
+            lines!(ax, curves[s], label = "$s: $(round.(p ./ µm, digits = 1)) µm")
         end
         vlines!(ax, t_now, color = :black)
         reference_lines!(ax, m)
@@ -156,8 +156,8 @@ function timelapse_figure(m::Tissue, x, y, z, probes, t_end, colorrange)
 
     show! = function (f, t, T_probe)
         T[] = f.T
-        D[] = f.coagulation_depth .* 1e6
-        A[] = f.ablation_depth .* 1e6
+        D[] = f.coagulation_depth ./ µm
+        A[] = f.ablation_depth ./ µm
         k = searchsortedlast(t, f.t)
         for (s, curve) in enumerate(curves)
             curve[] = Point2f.(t[1:k] .* 1e3, T_probe[1:k, s])
@@ -219,7 +219,7 @@ stretched relative to x and y.
 """
 function plot_slices(res::SimulationResult, data = res.T_peak; label = "Peak temperature (°C)")
     fig = Figure(size = (900, 850))
-    slices!(fig[1, 1], fig[2, 1], res.x .* 1e6, res.y .* 1e6, res.z .* 1e6, data;
+    slices!(fig[1, 1], fig[2, 1], res.x ./ µm, res.y ./ µm, res.z ./ µm, data;
             colorrange = extrema(filter(!isnan, data)), label)  # NaN is ablated tissue
     return fig
 end

@@ -7,7 +7,7 @@ tissue = Tissue()  # human skin, paper Table 1
 spot = super_gaussian(100µm, 6)               # Profile of one spot: flat top with soft edges, 1/e² radius 100 µm
 at(x0, y0) = (x, y) -> spot(x - x0, y - y0)   # The spot centred at (x0, y0)
 row(y0) = (x, y) -> spot(x + 250µm, y - y0) + spot(x, y - y0) + spot(x - 250µm, y - y0)  # Three spots in a row at y0
-pulse(delay) = Laser(fluence = 0.6J/cm^2, duration = 300µs, delay = delay)  # starting at delay
+pulse(delay) = Laser(fluence = 0.6, duration = 300µs, delay = delay)  # 0.6 J/cm², starting at delay
 
 beams = [                                     # Each beam is laser => profile; the intensities of all beams add up
     pulse(0.0)   => at(-250µm, 0),            # A scan: three spots in a row fired one after another, 0.4 ms apart,
@@ -17,8 +17,8 @@ beams = [                                     # Each beam is laser => profile; t
 ]
 
 res = run_simulation(tissue, beams;
-    Lx = 0.9mm,           # Size of the domain in x, from -Lx/2 to Lx/2,
-    Ly = 0.9mm,           # in y,
+    Lx = 0.09,            # Size of the domain [cm] in x, from -Lx/2 to Lx/2,
+    Ly = 0.09,            # in y,
     Lz = 80µm,            # and in depth
     nx = 36,              # Number of cells in x (25 µm each)
     ny = 36,              # in y
@@ -34,7 +34,7 @@ res = run_simulation(tissue, beams;
 )
 
 E = sum(res.fluence) * (res.x[2] - res.x[1]) * (res.y[2] - res.y[1])  # delivered to the domain
-println("Delivered energy:         ", round(E / mJ, digits = 2), " mJ")
+println("Delivered energy:         ", round(E * 1e3, digits = 2), " mJ")
 println("Peak temperature:         ", round(maximum(res.T_peak), digits = 1), " °C")
 println("Coagulation depth:        ", round(coagulation_depth(res; x = -250µm) / µm, digits = 1),
         " µm under the first spot of the scan, ", round(coagulation_depth(res; y = 300µm) / µm, digits = 1),

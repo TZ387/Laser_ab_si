@@ -3,10 +3,10 @@ using LaserAblation
 
 tissue = Tissue()  # human skin, paper Table 1
 
-F = 0.6J/cm^2     # Fluence
+F = 0.6           # Fluence [J/cm²]
 τ = 300µs         # Pulse duration
 dt = 1µs          # Time step
-intensity(t) = t <= τ ? 2F / τ * sin(π * t / τ)^2 : 0.0   # Intensity [W/m²] at time t [s]: a sin² pulse of fluence F
+intensity(t) = t <= τ ? 2F / τ * sin(π * t / τ)^2 : 0.0   # Intensity [W/cm²] at time t [s]: a sin² pulse of fluence F
 
 laser = intensity                                                     # as a function of time
 # laser = [intensity((n - 0.5) * dt) for n in 1:round(Int, τ / dt)]   # or as a vector: element n from (n - 1)dt to n dt
@@ -28,6 +28,6 @@ res.t_ablation === nothing || println("Ablation starts at ", round(res.t_ablatio
 
 # Only the shape of the intensity counts; t_end must cover the pulse (for a vector it defaults to its end)
 F_th = ablation_threshold(tissue, laser; t_end = τ, dt, Lz = 200µm, nz = 400)
-println("Ablation threshold:       ", round(F_th / (J/cm^2), digits = 3), " J/cm²")
+println("Ablation threshold:       ", round(F_th, digits = 3), " J/cm²")
 
 display(plot_results(res))

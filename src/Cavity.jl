@@ -42,7 +42,7 @@ end
     return m.w * (q * dxdT - (m.cw - m.cv - m.r) * x + m.cw - dpdT / m.rho_w) + c_solid
 end
 
-# Cavity pressure p [Pa], relative volume v = V/V0 and vapour mass fraction x at temperature T [°C]
+# Cavity pressure p [MPa], relative volume v = V/V0 and vapour mass fraction x at temperature T [°C]
 function cavity_state(m::Tissue, T)
     TK = T + T_K
     TK <= boiling_point(m) && return (p = m.p0, v = 1.0, x = 0.0)

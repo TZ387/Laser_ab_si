@@ -10,12 +10,12 @@ grid = (dt = 1µs, Lz = 300µm, nz = 600)      # Time step, depth of the domain,
 use_gpu = false                              # Run the time loop on an NVIDIA GPU (needs CUDA)
 
 F_th = ablation_threshold(tissue, Laser(fluence = 0, duration = τ); grid..., use_gpu)
-println("Ablation threshold: ", round(F_th / (J/cm^2), digits = 3), " J/cm²")
+println("Ablation threshold: ", round(F_th, digits = 3), " J/cm²")
 
 z_abl = zeros(length(fluences))
 z_coag = zeros(length(fluences))
 for (j, F) in enumerate(fluences)
-    result = run_simulation(tissue, Laser(fluence = F * J/cm^2, duration = τ); t_end = τ + 5ms, grid..., use_gpu)
+    result = run_simulation(tissue, Laser(fluence = F, duration = τ); t_end = τ + 5ms, grid..., use_gpu)
     z_abl[j], z_coag[j] = ablation_depth(result), coagulation_depth(result)  # on the beam axis, both from the surface
     println(F, " J/cm²: ablation depth ", round(z_abl[j] / µm, digits = 1), " µm, coagulation depth ",
             round(z_coag[j] / µm, digits = 1), " µm, of which ", round((z_coag[j] - z_abl[j]) / µm, digits = 1),
@@ -27,12 +27,12 @@ ax = Axis(fig[1, 1], xlabel = "Fluence (J/cm²)", ylabel = "Depth (µm)")
 scatterlines!(ax, fluences, z_abl ./ µm, label = "Ablated")
 scatterlines!(ax, fluences, z_coag ./ µm, label = "Coagulated, from the surface")
 scatterlines!(ax, fluences, (z_coag .- z_abl) ./ µm, label = "Coagulated, left below the crater")
-vlines!(ax, F_th / (J/cm^2), color = :gray, linestyle = :dash)
+vlines!(ax, F_th, color = :gray, linestyle = :dash)
 axislegend(ax, position = :lt)
 display(fig)
 
 # Time-lapse of one pulse: the crater deepens during the pulse, and the coagulated layer below it grows until the tissue cools
-res = run_simulation(tissue, Laser(fluence = 3J/cm^2, duration = τ);
+res = run_simulation(tissue, Laser(fluence = 3.0, duration = τ);  # 3 J/cm²
                      t_end = τ + 1ms,                     # 1 ms after the pulse, when the coagulation is almost complete
                      dt = grid.dt, Lz = 150µm, nz = 300,  # a shallower domain, so that the heated layer fills the plot
                      frames = 100, use_gpu)
