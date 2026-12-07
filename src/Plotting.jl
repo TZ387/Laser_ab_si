@@ -39,7 +39,7 @@ function slices!(pos, controls, x, y, z, values; colorrange, label)
         on(i -> plt[index] = i, slider.value; update = true)
     end
     show_values = Toggle(controls[1, 2])  # unlike a Checkbox, not itself inspectable
-    Label(controls[1, 3], "Show values")
+    Label(controls[1, 3], "Value under mouse")
     # The data inspector is created only when first needed, as it takes about 10 s to compile
     on(c -> (c ? Makie.enable! : Makie.disable!)(DataInspector(ax)), show_values.active)
     return ax, [slider.value for slider in sliders]
@@ -66,7 +66,7 @@ end
 Temperature at the probes over time, and the temperature and thermal damage profiles on the beam axis. With a lateral
 extent of the domain also the peak temperature in three slices that sliders move, with the boiled, coagulated and
 ablated zones, maps of the delivered fluence and the ablation and coagulation depths, and the ablated and coagulated
-volumes. With "Show values" switched on, the mouse over a slice or map shows the position and value of the cell
+volumes. With "Value under mouse" switched on, the mouse over a slice or map shows the position and value of the cell
 under it.
 """
 function plot_results(res::SimulationResult)
@@ -238,8 +238,8 @@ end
 
 Three orthogonal slices through a field of `res` given by `data`, such as `res.T_peak`, `res.T`,
 `res.T_snapshot[:, :, :, k]` or the fractional damage `1 .- exp.(-res.Omega)`, with sliders to move them. The depth is
-stretched relative to x and y. With "Show values" switched on, the mouse over a slice shows the position and value of
-the cell under it.
+stretched relative to x and y. With "Value under mouse" switched on, the mouse over a slice shows the position and
+value of the cell under it.
 """
 function plot_slices(res::SimulationResult, data = res.T_peak; label = "Peak temperature (°C)")
     fig = Figure(size = (900, 850))
