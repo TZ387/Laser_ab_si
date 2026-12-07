@@ -1,6 +1,6 @@
 # LaserAblation
 
-LaserAblation is a Julia package that simulates how laser light that tissue absorbs very strongly, such as that of an Er:YAG laser at 2.94 µm, heats soft tissue and ablates it. The defaults are human skin, and every tissue and laser parameter can be changed.
+LaserAblation is a Julia package for simulating the heating and ablation of soft tissue by laser light that is very strongly absorbed, such as the 2.94 µm light of an Er:YAG laser. The default tissue is human skin, but all tissue and laser parameters can be changed.
 
 For one laser pulse or a series of pulses, it computes:
 
@@ -16,7 +16,7 @@ The paper's model is one-dimensional and stops when ablation starts. This packag
 
 - **3D:** beams of any shape and size, and several beams fired at different times, such as scanned spots. The 1D model of the paper is the default.
 - **Ablation:** the ablated tissue is removed and the simulation goes on. It can also stop when ablation starts, as in the paper.
-- **Optional extras**, off by default as in the paper: an absorption coefficient that changes with the temperature, cooling of the surface by air, and cooling by blood flow.
+- **Optional extras**, off by default as in the paper: an absorption coefficient that changes with temperature, cooling of the surface by air, and cooling by blood flow.
 - **GPU:** large 3D simulations can run on an NVIDIA graphics card.
 
 **Contents:** [Getting started](#getting-started) · [Examples](#examples) · [Using the package](#using-the-package) · [Model](#model) · [Comparison with the paper](#comparison-with-the-paper) · [Code layout](#code-layout)
@@ -31,14 +31,14 @@ julia --project=. Examples/Example1_single_pulse.jl           # run an example
 julia --project=. -e 'using Pkg; Pkg.test()'                  # run the tests (optional, a few minutes)
 ```
 
-The first time, Julia compiles the plotting (GLMakie) and GPU (CUDA) packages, which can take several minutes. The examples show their results in windows, which close when a script run from the terminal ends. To keep them open, run the examples from the Julia REPL: start `julia --project=.`, then `include("Examples/Example1_single_pulse.jl")`.
+The first time, Julia compiles the plotting (GLMakie) and GPU (CUDA) packages, which can take several minutes. The examples show their results in windows. When an example is run from the terminal, its windows close as soon as the script ends; to keep them open, run it from the Julia REPL instead: start `julia --project=.`, then `include("Examples/Example1_single_pulse.jl")`.
 
 ### A first simulation
 
 ```julia
 using LaserAblation
 
-tissue = Tissue()                                    # human skin, with the values of the paper
+tissue = Tissue()                                    # human skin, with the paper's values
 laser = Laser(fluence = 0.6e4, duration = 300e-6)    # one pulse of 0.6 J/cm² lasting 300 µs
 
 res = run_simulation(tissue, laser;
@@ -57,14 +57,14 @@ This is a 1D simulation: the beam is taken to be uniform and much wider than the
 
 ## Examples
 
-The scripts in [Examples/](Examples) are meant to be run and changed. Each sets its parameters at the top, with comments.
+The scripts in [Examples/](Examples) are meant to be run and modified. Each one sets its parameters at the top, with comments.
 
 | Example | What it shows |
 |---|---|
 | [1](Examples/Example1_single_pulse.jl) | A single pulse on skin: temperatures and the coagulation depth (paper Figs. 4–6) |
 | [2](Examples/Example2_ablation_threshold.jl) | The ablation threshold, and the deepest coagulation without ablation, versus pulse duration (Figs. 7 and 8) |
 | [3](Examples/Example3_pulse_train.jl) | A train of pulses below the ablation threshold (Figs. 11 and 12) |
-| [4](Examples/Example4_pulse_shape.jl) | A pulse of any shape in time, given as a function or as a list of intensities |
+| [4](Examples/Example4_pulse_shape.jl) | A pulse of any temporal shape, given as a function of time or as a list of intensities |
 | [5](Examples/Example5_beam_profile.jl) | A beam of finite size, in 3D |
 | [6](Examples/Example6_microbeams.jl) | A pulse split into an array of microbeams (fractional treatment), in 3D |
 | [7](Examples/Example7_scanned_spots.jl) | Spots fired one after another, as by a scanner, and spots fired together, in 3D |
@@ -74,12 +74,12 @@ The scripts in [Examples/](Examples) are meant to be run and changed. Each sets 
 
 ### Tissue
 
-`Tissue()` holds the properties of the tissue. The defaults are those of human skin in the paper's Table 1, together with properties of water, water vapour and blood (those of blood from the IT'IS Foundation tissue database). Any value can be changed with a keyword, e.g. `Tissue(mu = 250e3, sigma_c = 3e6)`. The symbols are those used in the [Model](#model).
+`Tissue()` holds the tissue properties. The defaults are the values for human skin from the paper's Table 1, plus properties of water, water vapour and blood (the blood values are from the IT'IS Foundation tissue database). Any value can be changed with a keyword, e.g. `Tissue(mu = 250e3, sigma_c = 3e6)`. The symbols are those used in the [Model](#model).
 
 | Field | Symbol | Default | Unit | Meaning |
 |---|---|---|---|---|
 | `w` | $w$ | 0.70 | | Water content (mass fraction) |
-| `mu` | $\mu$ | 300e3 | 1/m | Absorption coefficient (300 mm⁻¹), or a [function of the temperature](#absorption-that-depends-on-the-temperature) |
+| `mu` | $\mu$ | 300e3 | 1/m | Absorption coefficient (300 mm⁻¹), or a [function of temperature](#absorption-that-changes-with-temperature) |
 | `rho` | $\rho$ | 1100 | kg/m³ | Density |
 | `k` | $k$ | 0.42 | W/(m·K) | Thermal conductivity |
 | `cs` | $c_s$ | 1700 | J/(kg·K) | Specific heat of the solid (non-water) component |
@@ -87,8 +87,8 @@ The scripts in [Examples/](Examples) are meant to be run and changed. Each sets 
 | `E2` | $E_2$ | 48e6 | Pa | Young's modulus above 100 % strain |
 | `nu` | $\nu$ | 0.5 | | Poisson's ratio |
 | `sigma_c` | $\sigma_c$ | 3.7e6 | Pa | Ultimate tensile strength |
-| `A` | $A$ | 3.1e98 | 1/s | Frequency factor of the thermal damage (Arrhenius) |
-| `Ea` | $E_a$ | 6.28e5 | J/mol | Activation energy of the thermal damage (Arrhenius) |
+| `A` | $A$ | 3.1e98 | 1/s | Arrhenius frequency factor, for the thermal damage |
+| `Ea` | $E_a$ | 6.28e5 | J/mol | Arrhenius activation energy, for the thermal damage |
 | `rho_w` | $\rho_w$ | 1000 | kg/m³ | Density of liquid water |
 | `cw` | $c_w$ | 4180 | J/(kg·K) | Specific heat of liquid water |
 | `cv` | $c_v$ | 1410 | J/(kg·K) | Specific heat of water vapour at constant volume |
@@ -101,7 +101,7 @@ The scripts in [Examples/](Examples) are meant to be run and changed. Each sets 
 
 ### Laser
 
-`Laser` is a flat-top pulse, or a train of equal pulses:
+`Laser` describes a flat-top pulse, or a train of identical pulses:
 
 | Field | Default | Meaning |
 |---|---|---|
@@ -111,9 +111,9 @@ The scripts in [Examples/](Examples) are meant to be run and changed. Each sets 
 | `rep_rate` | 0 | Repetition rate [Hz]; needed when `n_pulses > 1` |
 | `delay` | 0 | Start of the first pulse [s] |
 
-A pulse of any other shape in time can be given instead of a `Laser`, as the intensity [W/m²] at the peak of the beam (Example 4):
+Instead of a `Laser`, a pulse of any other temporal shape can be given as the intensity [W/m²] at the peak of the beam (Example 4):
 
-- a function of the time [s], such as `t -> t < 300e-6 ? 2e7 : 0.0`;
+- a function of time [s], such as `t -> t < 300e-6 ? 2e7 : 0.0`;
 - a vector whose element `n` is the intensity from `(n - 1)dt` to `n dt`. After its end, the intensity is zero.
 
 ### Running a simulation
@@ -125,14 +125,14 @@ A pulse of any other shape in time can be given instead of a `Laser`, as the int
 | `t_end` | required | End of the simulation [s] |
 | `dt` | required | Time step [s] |
 | `Lz`, `nz` | required | Depth of the simulated tissue [m], and the number of layers it is divided into |
-| `Lx`, `Ly`, `nx`, `ny` | 0, 0, 1, 1 | Width of the simulated tissue in x and y [m], and the numbers of cells; the defaults give a 1D simulation |
-| `beam` | uniform | Beam profile: a function of the position `(x, y)` [m] from the beam axis, with maximum 1 |
+| `Lx`, `Ly`, `nx`, `ny` | 0, 0, 1, 1 | Width of the simulated tissue in x and y [m], and the number of cells in each direction; the defaults give a 1D simulation |
+| `beam` | uniform | Beam profile: a function of the position `(x, y)` [m] relative to the beam axis, with a maximum of 1 |
 | `T_initial` | 36 | Initial temperature [°C] |
 | `h_air`, `T_air` | 0, `T_initial` | Cooling of the surface by air: heat transfer coefficient [W/(m²·K)] and air temperature [°C] |
-| `perfusion`, `T_blood` | 0, `T_initial` | Blood perfusion rate [1/s], a number or a function of the depth [m], and blood temperature [°C] |
+| `perfusion`, `T_blood` | 0, `T_initial` | Blood perfusion rate [1/s], a number or a function of depth [m], and blood temperature [°C] |
 | `stop_at_ablation` | `false` | Stop when ablation starts, as in the paper |
 | `probes` | none | Where to record the temperature over time: depths [m] on the beam axis, or points `(x, y, z)` [m] |
-| `record_every` | 1 | Record the probes every this many time steps |
+| `record_every` | 1 | Interval, in time steps, at which the probes are recorded |
 | `snapshots` | none | Times [s] at which to save the whole temperature field |
 | `frames` | 0 | Number of time-lapse frames, for `plot_timelapse` (100 with `live = true`) |
 | `live` | `false` | Show the time-lapse while the simulation runs |
@@ -142,20 +142,20 @@ A pulse of any other shape in time can be given instead of a `Laser`, as the int
 
 The simulated tissue is a box, `Lx` × `Ly` wide and `Lz` deep, divided into `nx` × `ny` × `nz` cells. Some rules of thumb:
 
-- **Layer thickness** `Lz/nz`: much smaller than the absorption depth $1/\mu$, which is 3.3 µm for skin. Most examples use 0.5 µm, as the paper does for single pulses; Example 3, a train of pulses in a deeper box, uses 1 µm, as the paper does there. Thicker layers spread the absorbed light over too much tissue, and ablation then starts only at much higher fluences.
+- **Layer thickness** `Lz/nz`: much smaller than the absorption depth $1/\mu$, which is 3.3 µm for skin. Most examples use 0.5 µm, as the paper does for single pulses. Example 3, a pulse train in a deeper box, uses 1 µm, again as in the paper. Thicker layers spread the absorbed light over too much tissue, and ablation then starts only at much higher fluences.
 - **Time step** `dt`: below the stability limit, which is about 1.1 µs for layers of 0.5 µm and 4.5 µs for 1 µm. If `dt` is too large, `run_simulation` stops with an error that gives the limit.
-- **Depth** `Lz`: deeper than the heat travels during the simulation, plus the depth of ablation and coagulation. The heat travels about the diffusion length $\sqrt{4Dt}$ in a time $t$, with $D \approx 1.1 \times 10^{-7}$ m²/s for skin: about 50 µm in 5 ms. Example 1 uses 200 µm.
+- **Depth** `Lz`: larger than the ablation and coagulation depths plus the distance that heat travels during the simulation. In a time $t$, heat travels about the diffusion length $\sqrt{4Dt}$, with $D \approx 1.1 \times 10^{-7}$ m²/s for skin: about 50 µm in 5 ms. Example 1 uses 200 µm.
 - **Width** `Lx`, `Ly`: the sides of the box reflect heat, so they should be further from the edge of the beam than the diffusion length.
 - **Lateral cells**: for a beam that is symmetric about x = 0 or y = 0, use an even `nx` or `ny`. Then only half of the box, or a quarter, is computed, which is faster. The results still cover the whole box.
 
 ### Results
 
-`run_simulation` returns a result `res` with the following fields. The fields over the box are arrays indexed `[x, y, z]`, with the cell centres in `res.x`, `res.y` and `res.z` [m].
+`run_simulation` returns a result `res` with the following fields. Quantities over the whole box are arrays indexed `[x, y, z]`, with the cell centres in `res.x`, `res.y` and `res.z` [m].
 
 | Field | Contents |
 |---|---|
 | `res.t`, `res.T_probe` | Times [s] and temperatures at the probes [°C], with one column per probe |
-| `res.t_snapshot`, `res.T_snapshot` | Times of the snapshots [s] and their temperature fields [°C]; `res.T_snapshot[:, :, :, k]` is the field at time `k` |
+| `res.t_snapshot`, `res.T_snapshot` | Times of the snapshots [s] and the temperatures at those times [°C]; `res.T_snapshot[:, :, :, k]` is the temperature at the `k`-th snapshot |
 | `res.T` | Final temperature [°C] |
 | `res.T_peak` | Highest temperature that each cell reached [°C] |
 | `res.Omega` | Thermal damage Ω at the end; tissue with Ω ≥ 0.5 counts as coagulated |
@@ -166,7 +166,7 @@ The simulated tissue is a box, `Lx` × `Ly` wide and `Lz` deep, divided into `nx
 
 Ablated tissue is `NaN` in `res.T`, `res.T_snapshot` and the probes, while `res.T_peak` and `res.Omega` keep the values it reached before it was ablated.
 
-Functions that work with results:
+Functions for working with results:
 
 ```julia
 coagulation_depth(res)                 # depth of the coagulated tissue on the beam axis [m]
@@ -177,11 +177,11 @@ ablation_temperature(tissue)           # temperature at which ablation starts [�
 cavity_state(tissue, 200.0)            # pressure, volume and vapour fraction of the tissue water at 200 °C
 ```
 
-The coagulation depth is measured from the original surface, so it includes the ablated tissue. `ablation_threshold` runs the simulation repeatedly, with the keywords of `run_simulation`. It uses only the shape of the laser pulse in time, not its fluence, and takes a single beam. For an intensity function, give it `t_end`, the end of the irradiation.
+The coagulation depth is measured from the original surface, so it includes the ablated tissue. `ablation_threshold` runs the simulation repeatedly and accepts the keywords of `run_simulation`. Only the temporal shape of `laser` matters, not its fluence, and only a single beam is allowed. For an intensity function, `t_end`, the end of the irradiation, must be given.
 
 ### Beam shape and size (3D)
 
-By default the beam is uniform and infinitely wide, and the simulation is 1D. For a beam of finite size, give its profile as `beam`, and the width and the number of cells of the box in x and y:
+By default the beam is uniform and infinitely wide, and the simulation is 1D. For a beam of finite size, give its profile as `beam`, together with the width of the box (`Lx`, `Ly`) and the number of cells across it (`nx`, `ny`):
 
 ```julia
 w = 0.5e-3                                             # 1/e² radius of a Gaussian beam [m]
@@ -191,7 +191,7 @@ res = run_simulation(tissue, laser; beam = gaussian(w),
 coagulation_depth(res; x = 0.3e-3)                     # [m], in the column nearest to x = 0.3 mm, y = 0
 ```
 
-The profile gives the intensity relative to its peak, so the `fluence` of the laser is the peak fluence. The pulse energy is the fluence integrated over the profile, e.g. $\pi w^2 F/2$ for a Gaussian beam of radius $w$ and peak fluence $F$. The profiles provided ([src/Beam.jl](src/Beam.jl)) are:
+The profile gives the intensity relative to its peak, so the `fluence` of the laser is the peak fluence. The pulse energy is the fluence integrated over the profile, e.g. $\pi w^2 F/2$ for a Gaussian beam of radius $w$ and peak fluence $F$. The available profiles ([src/Beam.jl](src/Beam.jl)) are:
 
 | Profile | Shape |
 |---|---|
@@ -201,7 +201,7 @@ The profile gives the intensity relative to its peak, so the `fluence` of the la
 | `flat_top(r)` | Disc of radius `r` with sharp edges |
 | `rectangle(a, b)` | Rectangle with half-widths `a` in x and `b` in y |
 
-Any other Julia function of `(x, y)` with maximum 1 works too, such as an array of microbeams. Examples 5 and 6 show a single beam and an array of microbeams.
+Any other Julia function of `(x, y)` with a maximum of 1 works too, such as an array of microbeams. Examples 5 and 6 show a single beam and an array of microbeams.
 
 ### Several beams
 
@@ -223,7 +223,7 @@ The intensities of all beams add up, so beams may also overlap in time or in spa
 By default, as in the paper, the surface is insulated and no blood flows through the tissue. Both can be switched on:
 
 - **Air:** with `h_air` [W/(m²·K)], the surface loses heat to air at `T_air` [°C]. In still air, `h_air` is about 10. `h_air = Inf` holds the surface at `T_air`.
-- **Blood:** with `perfusion` [1/s], blood at `T_blood` [°C] flows through the tissue and carries heat away. In the dermis the rate is about 0.5–2 × 10⁻³ s⁻¹. It can be a function of the depth [m], for layers without blood vessels such as the epidermis:
+- **Blood:** with `perfusion` [1/s], blood at `T_blood` [°C] flows through the tissue and carries heat away. In the dermis the rate is about 0.5–2 × 10⁻³ s⁻¹. It can be a function of depth [m], to leave out layers without blood vessels, such as the epidermis:
 
 ```julia
 res = run_simulation(tissue, laser; h_air = 10.0,
@@ -231,24 +231,24 @@ res = run_simulation(tissue, laser; h_air = 10.0,
                      t_end = 60.0, dt = 0.02, Lz = 10e-3, nz = 100)
 ```
 
-`T_air` and `T_blood` default to `T_initial`. The tissue is then in equilibrium before the laser fires, and the air and the blood carry away only the heat of the laser. With other values, the temperature changes also without the laser.
+`T_air` and `T_blood` default to `T_initial`. The tissue is then in equilibrium before the laser fires, and the air and the blood carry away only the heat of the laser. With other values, the temperature changes even without the laser.
 
-The real temperature of tissue before a treatment is not uniform. Below 100 °C and with a constant `mu`, however, the model is linear: the temperature rise that it computes can be added to the real starting temperature, as long as that does not change by itself.
+In reality, tissue is not at a uniform temperature before a treatment. Below 100 °C and with a constant `mu`, however, the model is linear, so the computed temperature rise can simply be added to the real starting temperature, provided that this is steady.
 
-### Absorption that depends on the temperature
+### Absorption that changes with temperature
 
-`mu` can also be a function of the temperature [°C]. Water absorbs less at 2.94 µm as it heats up. A fit to the measurements of Shori et al. (explained [in the Model](#temperature-dependent-absorption)) is:
+`mu` can also be a function of temperature [°C]. Water absorbs less at 2.94 µm as it heats up; a fit to the measurements of Shori et al. (explained [in the Model](#temperature-dependent-absorption)) is:
 
 ```julia
 tissue = Tissue(mu = T -> T <= 80 ? 943e3 : 943e3 / (1 + (T - 80) / 102))
 ```
 
-Do not start such a function from the paper's 300 mm⁻¹, which already includes the drop at high temperatures. The light absorbed in each cell is then recomputed in every time step, which makes a step 60 to 80 % slower on the CPU.
+Such a function should not start from the paper's 300 mm⁻¹, which already includes the drop at high temperatures. With a temperature-dependent `mu`, the absorbed light is recomputed in every time step, which makes each step 60 to 80 % slower on the CPU.
 
 ### Plots and videos
 
 - `plot_results(res)` shows the temperatures at the probes over time, and the temperature and the damage along the beam axis. For a 3D simulation it adds:
-  - the peak temperature in three cross-sections of the box, which sliders move, with the boiled (above 100 °C), coagulated and ablated zones outlined and the probes marked;
+  - the peak temperature in three cross-sections of the box, which can be moved with sliders, with the boiled (above 100 °C), coagulated and ablated zones outlined and the probes marked;
   - maps of the delivered fluence and of the ablation and coagulation depths;
   - the ablated and coagulated volumes.
 - `plot_timelapse(res)` replays the simulation, with a play button and a time slider. It needs time-lapse frames: run the simulation with e.g. `frames = 100`.
@@ -261,9 +261,9 @@ Do not start such a function from the paper's 300 mm⁻¹, which already include
 
 ### GPU
 
-With `use_gpu = true`, `run_simulation` and `ablation_threshold` run on an NVIDIA GPU with [CUDA.jl](https://cuda.juliagpu.org/). This needs an NVIDIA GPU with a current driver. The GPU computes in double precision, like the CPU, and the results agree with the CPU to rounding error. They are ordinary arrays either way.
+With `use_gpu = true`, `run_simulation` and `ablation_threshold` run on an NVIDIA GPU with [CUDA.jl](https://cuda.juliagpu.org/). This needs an NVIDIA GPU with an up-to-date driver. The GPU computes in double precision, like the CPU, and its results agree with the CPU's to rounding error; they are returned as ordinary arrays either way.
 
-The GPU pays off only for large grids. Each time step on the GPU has a fixed overhead of about 0.2 ms, for starting the computation and reading back the probes and the check for ablation, whatever the size of the grid. The CPU takes about 30 ns per cell and time step. On an RTX 2060 SUPER, compared with one CPU core, the GPU is:
+The GPU pays off only for large grids. Each time step on the GPU has a fixed overhead of about 0.2 ms, whatever the grid size, for launching the computation and reading back the probe temperatures and the ablation check. The CPU takes about 30 ns per cell and time step. On an RTX 2060 SUPER, compared with one CPU core, the GPU is:
 
 | Cells | GPU compared with the CPU |
 |---|---|
@@ -272,7 +272,7 @@ The GPU pays off only for large grids. Each time step on the GPU has a fixed ove
 | 10⁵ | 5 times faster |
 | 10⁶ and more | 8 to 9 times faster |
 
-Example 1, with 400 cells, takes 1.3 s on the GPU and 0.07 s on the CPU. The first GPU run in a Julia session takes about 10 s longer, while CUDA starts and compiles.
+Example 1, with 400 cells, takes 1.3 s on the GPU and 0.07 s on the CPU. The first GPU run in a Julia session takes about 10 s longer, while CUDA starts up and compiles the code.
 
 ## Model
 
@@ -284,9 +284,9 @@ This section explains exactly what the code computes; neither the code nor the p
 2. **Heat.** The heat spreads into the tissue by conduction.
 3. **Boiling in closed cavities.** The tissue water sits in tiny closed cavities. Above 100 °C it starts to evaporate, and since the vapour cannot escape, the pressure in the cavities rises. Part of the heat goes into evaporation, so the tissue heats up more slowly.
 4. **Ablation.** When the pressure reaches the tensile strength of the tissue, the cavity walls tear in a micro-explosion. For skin this happens at 265 °C. The tissue that reaches this temperature is ablated together with the tissue above it, and the light then heats the new surface.
-5. **Thermal damage.** Proteins denature at a rate that rises steeply with the temperature. Tissue counts as coagulated once enough damage has accumulated.
+5. **Thermal damage.** Proteins denature at a rate that rises steeply with temperature. Tissue counts as coagulated once enough damage has accumulated.
 
-Steps 1, 2 and 5 are the ordinary model of laser heating. Steps 3 and 4 are what Majaron et al. add, apart from the removal of the ablated tissue, which goes beyond the paper.
+Steps 1, 2 and 5 are the ordinary model of laser heating. Steps 3 and 4 are Majaron et al.'s addition, except for the removal of the ablated tissue, which goes beyond the paper.
 
 To compute this, the tissue is divided into small cells, and time advances in small steps. In each step, the code computes the heat that each cell gains from the light and from its neighbours, and updates its temperature. The [numerical method](#numerical-method) describes this in detail.
 
@@ -310,7 +310,7 @@ The light absorbed in a thin layer turns into heat there. The heat source per un
 
 $$S(x, y, z, t) = -\frac{\partial I}{\partial z} = \mu I_0(t)\, f(x, y)\, e^{-\mu z} \qquad [\mathrm{W/m^3}].$$
 
-When $\mu$ depends on the temperature $T$, each layer absorbs with the coefficient at its own temperature: $I = I_0 f\, \exp(-\int_0^z \mu(T)\, dz')$ and $S = \mu(T)\, I$. The background is in [Temperature-dependent absorption](#temperature-dependent-absorption).
+When $\mu$ depends on the temperature $T$, each layer absorbs light with the coefficient at its own temperature: $I = I_0 f\, \exp(-\int_0^z \mu(T)\, dz')$ and $S = \mu(T)\, I$. The background is in [Temperature-dependent absorption](#temperature-dependent-absorption).
 
 ### Heat diffusion
 
@@ -318,10 +318,10 @@ The temperature follows the heat diffusion equation:
 
 $$\rho c\, \frac{\partial T}{\partial t} = k \left(\frac{\partial^2 T}{\partial x^2} + \frac{\partial^2 T}{\partial y^2} + \frac{\partial^2 T}{\partial z^2}\right) + S - \omega \rho_b c_b\, (T - T_b).$$
 
-- The left side is the heating of the tissue, with density $\rho$ and specific heat $c = w c_w + (1 - w) c_s$: the mix of water (mass fraction $w$) and the solid component, weighted by mass.
+- The left side is the heating of the tissue, with density $\rho$ and specific heat $c = w c_w + (1 - w) c_s$, the mass-weighted average of water (mass fraction $w$) and the solid component.
 - The first term on the right is heat conduction, with the thermal conductivity $k$.
 - $S$ is the heat from the absorbed light.
-- The last term is the heat carried away by blood perfusion (the Pennes model). Blood with density $\rho_b$ and specific heat $c_b$ enters the tissue at the temperature $T_b$ (`T_blood`) and leaves it at the local tissue temperature. The perfusion rate $\omega$ (`perfusion`) is the volume of blood per volume of tissue and second, about 0.5–2 × 10⁻³ s⁻¹ in the dermis. It may depend on the depth, as the epidermis and, for example, the cornea have no blood vessels. By default $\omega = 0$, as in the paper.
+- The last term is the heat carried away by blood perfusion (the Pennes model). Blood with density $\rho_b$ and specific heat $c_b$ enters the tissue at the temperature $T_b$ (`T_blood`) and leaves it at the local tissue temperature. The perfusion rate $\omega$ (`perfusion`) is the volume of blood per unit volume of tissue per second, about 0.5–2 × 10⁻³ s⁻¹ in the dermis. It may depend on depth, as the epidermis and, for example, the cornea have no blood vessels. By default $\omega = 0$, as in the paper.
 
 At the surface, heat may be lost to the air:
 
@@ -329,11 +329,11 @@ $$k\, \frac{\partial T}{\partial z} = h\,(T - T_{\rm air}) \quad \text{at } z = 
 
 with the heat transfer coefficient $h$ (`h_air`), which covers convection and radiation (about 10 W/(m²·K) in still air), and the air temperature $T_{\rm air}$ (`T_air`). By default $h = 0$ and the surface is insulated, as in the paper.
 
-The tissue extends infinitely deep and wide; the simulation approximates it with a finite box (see [Boundaries](#boundaries)). The temperature starts uniform, at `T_initial` (36 °C). Where the spot is much wider than the heated layer (tens of µm), heat flows only in depth, and the problem is one-dimensional, as in the paper.
+The tissue is taken to extend infinitely deep and wide; the simulation approximates this with a finite box (see [Boundaries](#boundaries)). Initially the temperature is uniform, `T_initial` (36 °C). Where the spot is much wider than the heated layer (tens of µm), heat flows only along the depth, and the problem is one-dimensional, as in the paper.
 
 ### Tissue water above 100 °C
 
-Ordinary heat diffusion treats the tissue water as if it never boiled. Majaron et al. add a model of the tissue water above 100 °C. It changes two things: above 100 °C the tissue needs more heat to warm up (an effective heat capacity), and it sets when ablation starts.
+Ordinary heat diffusion treats the tissue water as if it never boiled. Majaron et al. add a model of the tissue water above 100 °C. It changes two things: above 100 °C the tissue needs more heat to warm up (an effective heat capacity), and it determines when ablation starts.
 
 #### Physical picture
 
@@ -353,7 +353,7 @@ Water and vapour are assumed to be in equilibrium. The temperature $T$ of a cell
 
    Here $r$ is the specific gas constant of water vapour, and $\bar q$ is the average over $(T_0, T)$ of the latent heat $q(T) = q_0 - (c_w - c_v)(T - T_0)$ (6).
 
-2. **Volume.** It follows from the elastic response of the tissue around a spherical cavity. Skin is soft at small strain (Young's modulus $E_1$) and stiff beyond 100 % linear strain ($E_2$). The paper takes the cavity wall to reach that strain when the cavity volume has grown fourfold, $v = 4$. This happens at the cross-over pressure $p' = p_0 + (\sqrt[3]{4} - 1)/a_1$, which is 4.9 bar for skin:
+2. **Volume.** It follows from the elastic response of the tissue around a spherical cavity. Skin is soft at small strain (Young's modulus $E_1$) and stiff beyond 100 % linear strain ($E_2$). The paper assumes that the cavity wall reaches this strain when the cavity volume has grown fourfold, $v = 4$. This happens at the cross-over pressure $p' = p_0 + (\sqrt[3]{4} - 1)/a_1$, which is 4.9 bar for skin:
 
    $$v = \begin{cases} \left[1 + a_1 (p - p_0)\right]^3, & p < p' \quad (2)\\ 3 + \left[1 + a_2 (p - p')\right]^3, & p \ge p' \quad (12)\end{cases} \qquad a_{1,2} = \frac{1 + \nu}{2E_{1,2}}.$$
 
@@ -363,7 +363,7 @@ Water and vapour are assumed to be in equilibrium. The temperature $T$ of a cell
 
 #### Effective heat capacity
 
-Above 100 °C, the heat added to the tissue no longer only heats the water and the solid. Part of it evaporates water, heats the vapour and does work against the cavity pressure (7). As the cavity state is a function of $T$, all of this can still be written as heat = $\rho\, c_{\rm eff}(T)$ × temperature rise, with the effective specific heat (8)
+Above 100 °C, the heat added to the tissue no longer just heats the water and the solid. Part of it evaporates water, heats the vapour and does work against the cavity pressure (7). As the cavity state is a function of $T$, all of this can still be written as $dQ = \rho\, c_{\rm eff}(T)\, dT$, where $dQ$ is the heat per unit volume that raises the temperature by $dT$, with the effective specific heat (8)
 
 $$c_{\rm eff} = w\left[q\frac{dx}{dT} - (c_w - c_v - r)\,x + c_w - \frac{1}{\rho_w}\frac{dp}{dT}\right] + (1 - w)\,c_s .$$
 
@@ -385,7 +385,7 @@ Ablation starts when the cavity pressure $p$ reaches the tensile strength $\sigm
 
 This goes beyond the paper. Tissue that reaches $T_{ab}$ is ablated, together with all the tissue above it, which its micro-explosions blow off. With an insulated surface, the surface is always the hottest point, and so the first to be ablated. The tissue above matters only when the surface is cooled and the hottest point lies deeper.
 
-Ablated tissue takes all its heat with it: about 0.93 J/mm³, the heat needed to bring it from 36 °C to $T_{ab}$ (Fig. 3). It then takes no further part:
+Ablated tissue takes all its heat with it: about 0.93 J/mm³, the heat needed to bring it from 36 °C to $T_{ab}$ (Fig. 3). It then plays no further part:
 
 - The light enters at the new surface, the floor of the crater, and the air cools the new surface.
 - The floor and the walls of the crater are insulated, like the surface.
@@ -395,11 +395,11 @@ During ablation, the surface therefore stays near $T_{ab}$.
 
 #### Ablation depth
 
-Without conduction, the model ablates 1 mm³ of tissue with 0.93 J (the paper: 0.89 J/mm³). This removes about 11 µm of tissue per J/cm² above the threshold, and conduction changes this little (Example 8). Neither does an absorption coefficient that depends on the temperature, as the ablated tissue still takes the same heat with it.
+Without conduction, the model ablates 1 mm³ of tissue with 0.93 J (the paper: 0.89 J/mm³). This removes about 11 µm of tissue per J/cm² above the threshold, and conduction changes this little (Example 8). Nor does a temperature-dependent absorption coefficient, as the ablated tissue still takes the same heat with it.
 
 The measured heat of ablation of skin is 1.5 J/mm³ or more, which the paper attributes to heat diffusion and to the changing absorption coefficient. The model therefore probably ablates too deep, and leaves too little heat in the tissue.
 
-Not modelled are: the absorption of the following light by the ablated material (plume shielding), recoil and other mechanical effects, and the drying of the tissue, which lowers its absorption coefficient.
+The model leaves out the absorption of the subsequent light by the ablated material (plume shielding), recoil and other mechanical effects, and the drying of the tissue, which lowers its absorption coefficient.
 
 ### Thermal damage
 
@@ -451,9 +451,9 @@ The code works with energy. In each time step it computes the heat $\Delta Q$ pe
 
 $$\Delta Q^{\rm abs} = F_{\rm step}\, f_{ij}\, a_\ell, \qquad a_\ell = \frac{e^{-\tau_{\ell-1}} - e^{-\tau_\ell}}{\Delta z}.$$
 
-This is the source $S$ integrated exactly over the depth of the cell, in which $\mu$ is uniform. As a result, each column absorbs exactly the fluence $F_{\rm step} f_{ij}$ delivered to it, however coarse the grid, and for a `Laser` also when $\Delta t$ does not divide the pulse duration. Evaluating $S$ at the cell centre instead would not do this, because $\mu\Delta z$ = 0.15 is not small at $\Delta z$ = 0.5 µm. With several beams, their contributions add up: $\Delta Q^{\rm abs} = \sum_b F_{{\rm step}, b}\, f_{b, ij}\, a_\ell$.
+This is the source $S$ integrated exactly over the depth of the cell, in which $\mu$ is uniform. As a result, each column absorbs exactly the fluence $F_{\rm step} f_{ij}$ delivered to it, however coarse the grid, and, for a `Laser`, even when $\Delta t$ does not divide the pulse duration. Evaluating $S$ at the cell centre instead would not do this, because $\mu\Delta z$ = 0.15 is not small at $\Delta z$ = 0.5 µm. With several beams, their contributions add up: $\Delta Q^{\rm abs} = \sum_b F_{{\rm step}, b}\, f_{b, ij}\, a_\ell$.
 
-With $\mu(T)$, each cell has the coefficient at its temperature at the start of the step, and the optical depth is summed down each column, $\tau_\ell = \Delta z \sum_{m=1}^{\ell} \mu(T_m)$. $a$ is then computed for every cell in every step. The code tabulates $\mu(T)$ at 1001 temperatures, from the lowest of `T_initial`, `T_air` and `T_blood` to the ablation temperature, and interpolates linearly, so that any Julia function works, also on the GPU.
+With $\mu(T)$, each cell has the coefficient at its temperature at the start of the step, and the optical depth is summed down each column, $\tau_\ell = \Delta z \sum_{m=1}^{\ell} \mu(T_m)$. $a$ is then computed for every cell in every step. The code tabulates $\mu(T)$ at 1001 temperatures, from the lowest of `T_initial`, `T_air` and `T_blood` to the ablation temperature, and interpolates linearly, so that any Julia function works, even on the GPU.
 
 **Conduction.** By Fourier's law, the heat flux from a cell above into the cell below is $k\,(T_{\rm above} - T)/\Delta z$ [W/m²], and likewise between lateral neighbours, with $\Delta x$ and $\Delta y$. Over one step, the heat that flows into a cell through its six faces, per unit volume, is
 
@@ -483,7 +483,7 @@ with $c_{\rm eff}$ evaluated at the temperature at the start of the step; below 
 
 The simulation starts with every cell at `T_initial`, and repeats the following at each time $t = n\Delta t$:
 
-1. **Ablation.** If any cell has $T \ge T_{ab}$, the first time gives `t_ablation`. With `stop_at_ablation = true` the simulation records the probes and a frame and stops. Otherwise these cells, and all cells above them, are ablated.
+1. **Ablation.** Check whether any cell has $T \ge T_{ab}$; the first time one does is `t_ablation`. With `stop_at_ablation = true` the simulation records the probes and a frame and stops. Otherwise these cells, and all cells above them, are ablated.
 2. **Record.**
    - The probe temperatures, every `record_every` steps and at the last step. A probe's temperature is interpolated linearly between the cell centres in each direction. Beyond the outermost centres, e.g. at $z = 0$, it takes the value of the outermost cell.
    - The whole temperature field, when $t$ reaches a snapshot time.
@@ -506,7 +506,7 @@ Cells are ablated whole, so the crater depth is a multiple of $\Delta z$. Each c
 
 #### Boundaries
 
-The conduction of a cell at the edge of the box needs the temperature of a neighbour outside it. These "ghost" values are:
+Computing the conduction of a cell at the edge of the box requires the temperature of a neighbour outside it. These "ghost" values are:
 
 - **Surface and sides:** the ghost cell has the temperature of the edge cell, so no heat is conducted across them. The sides are thus insulated, and so is the surface, as in the paper, apart from the cooling by air. The sides reflect the heat that reaches them, so they should be further from the beam than the diffusion length (below). The same applies towards ablated cells, so the floor and the walls of a crater are insulated.
 - **Bottom:** $T_{N+1} = 2T_N - T_{N-1}$ in each column: the temperature gradient is extrapolated into the depth. The heat that leaves through the bottom then equals the heat that enters the last cell from above, so conduction does not change the temperature of the last cell. The bottom thus acts as a heat sink at the initial temperature. This is like infinitely deep tissue only as long as the heat has not reached the bottom, so the box should be deeper than the diffusion length $\sqrt{4Dt}$, with $D = k/(\rho c) \approx 1.1 \times 10^{-7}$ m²/s.
@@ -523,7 +523,7 @@ the 3D form of (13). This is roughly the time heat needs to diffuse across one c
 
 - The surface cell, with one neighbour in depth and the air above, has the shorter limit only when $h > 2k/\Delta z$, which is $8 \times 10^5$ W/(m²·K) at $\Delta z$ = 1 µm. At $h = \infty$ its limit is $\rho c / [k\,(2/\Delta x^2 + 2/\Delta y^2 + 3/\Delta z^2)]$.
 - `run_simulation` stops with an error if `dt` is larger than either limit.
-- The limit uses $c$, the heat capacity below 100 °C. It holds also above 100 °C, as $c_{\rm eff} \ge c$ at all temperatures for skin.
+- The limit uses $c$, the heat capacity below 100 °C. It also holds above 100 °C, as $c_{\rm eff} \ge c$ at all temperatures for skin.
 - Perfusion would shorten the limit by a fraction $\omega \rho_b c_b \Delta z^2 / (2k)$, which is $10^{-4}$ for $\omega = 2 \times 10^{-3}$ s⁻¹ and $\Delta z$ = 0.1 mm, so it is left out.
 
 ### Quantities derived from a simulation
@@ -548,7 +548,7 @@ The tests check the code against exact references:
 - the analytic solution of heat diffusion below the boiling point;
 - energy conservation over a train of pulses;
 - the energy needed to reach the onset of ablation without conduction;
-- the temperature profile without conduction, for an absorption coefficient that depends on the temperature.
+- the temperature profile without conduction, for a temperature-dependent absorption coefficient.
 
 The paper's own results are not fully consistent, so they are not used as references. With the default parameters:
 
@@ -562,7 +562,7 @@ The paper's own results are not fully consistent, so they are not used as refere
 | Same, ordinary heat diffusion without boiling (Fig. 4, dashed) | 233 °C | ≈ 248 °C |
 | Coagulation depth, 10 pulses at 10 Hz, 0.6 J/cm² (Fig. 12) | 219 µm | ≈ 165 µm |
 
-- **Ablation temperature.** The paper gives no values for `cw`, `cv` and `q(T0)`, only that `cv` is the specific heat at constant volume. With that of water vapour, `cv = 1410 J/(kg·K)` (the default), (5) gives 265 °C at `σc = 3.7 MPa`, not 252 °C. The specific heat at constant pressure, `cv = 2080 J/(kg·K)`, gives 258 °C and a 300 µs threshold of 0.71 J/cm².
+- **Ablation temperature.** The paper gives no values for `cw`, `cv` and `q(T0)`, only that `cv` is the specific heat at constant volume. With that value for water vapour, `cv = 1410 J/(kg·K)` (the default), (5) gives 265 °C at `σc = 3.7 MPa`, not 252 °C. Using the specific heat at constant pressure instead, `cv = 2080 J/(kg·K)`, gives 258 °C and a 300 µs threshold of 0.71 J/cm².
 - **Fig. 4.** The temperature rise of the dashed curve is about 8 % above that of the exact solution. A grid with nodes rather than cells, with the surface node at `z = 0`, deposits too much laser energy, by a factor `μΔz / (1 − exp(−μΔz)) = 1.077` at `Δz = 0.5 µm`, which matches this excess.
 - **Boiling and conduction.** The agreement is good for short pulses and low fluences, where the tissue spends little time above 100 °C. With more boiling and conduction, the paper puts less heat at depth than energy conservation requires.
 - **Depth of the domain.** The paper's 50 µm domain shifts the single-pulse coagulation depth by about 2 % through the bottom boundary; the examples use 200 µm.
