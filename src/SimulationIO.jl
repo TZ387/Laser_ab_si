@@ -26,7 +26,7 @@ function write_fields(g, x)
         elseif v isa Union{NamedTuple, Laser, Tissue}
             write_fields(create_group(g, string(name)), v)
         elseif v !== nothing
-            @warn "save_simulation leaves out $name: a file cannot hold a $(typeof(v))"
+            @warn "save_simulation leaves out $name: a file cannot hold a $(v isa Function ? "function" : typeof(v))"
         end
     end
 end
