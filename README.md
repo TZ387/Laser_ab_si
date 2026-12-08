@@ -27,11 +27,13 @@ You need [Julia](https://julialang.org/downloads/) 1.12 or newer. In a terminal,
 
 ```bash
 julia --project=. -e 'using Pkg; Pkg.instantiate()'           # install the dependencies (once)
-julia --project=. Examples/Example1_single_pulse.jl           # run an example
+julia --project=. -i Examples/Example1_single_pulse.jl        # run an example
 julia --project=. -e 'using Pkg; Pkg.test()'                  # run the tests (optional, a few minutes)
 ```
 
-The first time, Julia compiles the plotting (GLMakie) and GPU (CUDA) packages, which can take several minutes. The examples show their results in windows. When an example is run from the terminal, its windows close as soon as the script ends; to keep them open, run it from the Julia REPL instead: start `julia --project=.`, then `include("Examples/Example1_single_pulse.jl")`.
+The first time, Julia compiles the plotting (GLMakie) and GPU (CUDA) packages, which can take several minutes.
+
+The examples show their results in windows. With `-i`, Julia keeps running after the example, so its windows stay open. The results, such as `res`, can then still be used at the `julia>` prompt; `exit()` quits. Without `-i`, the windows close as soon as the script ends. In a Julia session that is already running, started with `julia --project=.`, run an example with `include("Examples/Example1_single_pulse.jl")`.
 
 ### A first simulation
 
