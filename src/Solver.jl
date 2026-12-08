@@ -172,7 +172,8 @@ function run_simulation(m::Tissue, l, ::Type{A}; t_end, dt, Lz, nz, Lx = 0.0, Ly
     # Stability limit, eq. (13) in 3D, from the conductances, which are proportional to dt; a single cell across has no
     # conduction, and the surface cell sets the limit when h_air > 2k/Δz
     dt_max = dt * m.rho * (m.w * m.cw + (1 - m.w) * m.cs) / (2(g_x + g_y + g_z) + max(0.0, g_air - g_z))
-    dt <= dt_max || error("dt = $dt s is above the stability limit of $dt_max s")
+    dt <= dt_max || error("dt = $(round(dt / µs, sigdigits = 3)) µs is above the stability limit of ",
+                          "$(round(dt_max / µs, RoundDown, sigdigits = 3)) µs")
 
     x, y, z = centres(Lx, nx), centres(Ly, ny), ((1:nz) .- 0.5) .* dz
     beams = l isa AbstractArray{<:Pair} ? vec(l) : [l => beam]
