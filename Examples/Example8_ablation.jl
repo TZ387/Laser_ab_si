@@ -11,6 +11,7 @@ Lz = 300µm                                   # Depth of the domain
 nz = 600                                     # Number of cells in depth (0.5 µm each)
 use_gpu = false                              # Run the time loop on an NVIDIA GPU (needs CUDA)
 
+# Lowest fluence that ablates: only the pulse duration counts, so the fluence given is ignored
 F_th = ablation_threshold(tissue, Laser(fluence = 0, duration = τ); dt, Lz, nz, use_gpu)
 println("Ablation threshold: ", round(F_th, digits = 3), " J/cm²")
 

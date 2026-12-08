@@ -12,6 +12,7 @@ use_gpu = false   # Run the time loop on an NVIDIA GPU (needs CUDA)
 F_th = zeros(length(durations))
 z_coag = zeros(length(durations))
 for (j, τ) in enumerate(durations)
+    # Lowest fluence that ablates: only the pulse duration counts, so the fluence given is ignored
     F_th[j] = ablation_threshold(tissue, Laser(fluence = 0, duration = τ); dt, Lz, nz, use_gpu)
     # Coagulation depth just below the threshold, 5 ms after the pulse
     z_coag[j] = coagulation_depth(run_simulation(tissue, Laser(fluence = 0.999 * F_th[j], duration = τ);
