@@ -6,16 +6,18 @@ using GLMakie
 tissue = Tissue()  # human skin, paper Table 1
 fluences = [0.5, 0.75, 1, 1.5, 2, 3, 4, 6]   # Fluences of the pulse [J/cm²]
 τ = 300µs                                    # Pulse duration
-grid = (dt = 1µs, Lz = 300µm, nz = 600)      # Time step, depth of the domain, number of cells in depth
+dt = 1µs                                     # Time step
+Lz = 300µm                                   # Depth of the domain
+nz = 600                                     # Number of cells in depth (0.5 µm each)
 use_gpu = false                              # Run the time loop on an NVIDIA GPU (needs CUDA)
 
-F_th = ablation_threshold(tissue, Laser(fluence = 0, duration = τ); grid..., use_gpu)
+F_th = ablation_threshold(tissue, Laser(fluence = 0, duration = τ); dt, Lz, nz, use_gpu)
 println("Ablation threshold: ", round(F_th, digits = 3), " J/cm²")
 
 z_abl = zeros(length(fluences))
 z_coag = zeros(length(fluences))
 for (j, F) in enumerate(fluences)
-    result = run_simulation(tissue, Laser(fluence = F, duration = τ); t_end = τ + 5ms, grid..., use_gpu)
+    result = run_simulation(tissue, Laser(fluence = F, duration = τ); t_end = τ + 5ms, dt, Lz, nz, use_gpu)
     z_abl[j], z_coag[j] = ablation_depth(result), coagulation_depth(result)  # on the beam axis, both from the surface
     println(F, " J/cm²: ablation depth ", round(z_abl[j] / µm, digits = 1), " µm, coagulation depth ",
             round(z_coag[j] / µm, digits = 1), " µm, of which ", round((z_coag[j] - z_abl[j]) / µm, digits = 1),
@@ -34,6 +36,6 @@ display(fig)
 # Time-lapse of one pulse: the crater deepens during the pulse, and the coagulated layer below it grows until the tissue cools
 res = run_simulation(tissue, Laser(fluence = 3.0, duration = τ);  # 3 J/cm²
                      t_end = τ + 1ms,                     # 1 ms after the pulse, when the coagulation is almost complete
-                     dt = grid.dt, Lz = 150µm, nz = 300,  # a shallower domain, so that the heated layer fills the plot
+                     dt, Lz = 150µm, nz = 300,            # a shallower domain, so that the heated layer fills the plot
                      frames = 100, use_gpu)
 display(GLMakie.Screen(), plot_timelapse(res))  # in a new window; plot_timelapse(res; file = "ablation.mp4") also saves a video
