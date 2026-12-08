@@ -33,14 +33,17 @@ end
 
 # Values in a form that a file can hold: the probes as a matrix (3, probe), the frames as one array per quantity with
 # the frame as the last index, and an absorption coefficient that depends on the temperature as a table, with the
-# temperatures [°C] in the first row and μ [1/cm] in the second; nothing is left out
+# temperatures [°C] in the first row and μ [1/cm] in the second. A value of nothing, such as no frames, is left out.
 stored(v) = v
 stored(a::AbstractArray{<:Number}) = convert(Array, a)
 stored(probes::Vector{NTuple{3, Float64}}) = [p[i] for i in 1:3, p in probes]
 stored(frames::Vector{Frame}) =
     isempty(frames) ? nothing : (; (f => stack(getfield.(frames, f)) for f in fieldnames(Frame))...)
-stored(m::Tissue) = m.mu isa Real ? m : (T = 0:ceil(ablation_temperature(m));
-                                        (; (f => getfield(m, f) for f in fieldnames(Tissue))..., mu = permutedims([T Float64.(m.mu.(T))])))
+function stored(m::Tissue)
+    m.mu isa Real && return m
+    T = 0:ceil(ablation_temperature(m))
+    return (; (f => getfield(m, f) for f in fieldnames(Tissue))..., mu = permutedims([T Float64.(m.mu.(T))]))
+end
 
 """
     res, data = load_simulation(file)
