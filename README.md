@@ -277,7 +277,7 @@ Such a function should not start from the paper's 3000 cm⁻¹, which already in
   - In 3D it shows the temperature in the same cross-sections, with the zones that are boiling, coagulated and ablated at each moment. Ablated tissue is left out.
   - In 1D it shows the temperature along the beam axis, with the ablated layer and the coagulated layer below it (Example 8).
   - `plot_timelapse(res; file = "timelapse.mp4")` also saves it as a video.
-  - Each frame stores the whole temperature field, 4 bytes per cell (0.6 MB in Example 5), so large grids need fewer frames.
+  - Each frame stores the whole temperature field, 4 bytes per cell (2.3 MB in Example 5), so large grids need fewer frames.
   - With `live = true`, `run_simulation` shows the time-lapse while it runs.
 - `plot_slices(res, data)` shows the same kind of cross-sections of any 3D field: by default the peak temperature, or e.g. the fractional damage with `plot_slices(res, 1 .- exp.(-res.Omega); label = "Damage")`.
 - Switch on "Value under mouse" beside the sliders, then point at a cell with the mouse, in a cross-section or a map, to see its position and value, as in `x = 12.5 µm, y = -37.5 µm, Depth = 140 µm, Peak temperature (°C) = 85.23`. Switching it on the first time in a Julia session takes about 10 s.
