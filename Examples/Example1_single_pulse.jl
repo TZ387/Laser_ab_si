@@ -9,7 +9,7 @@ laser = Laser(
 )
 
 res = run_simulation(tissue, laser;
-    t_end = 5.3ms,        # End of the simulation: 5 ms after the pulse
+    t_end = laser.duration + 5ms,   # End of the simulation: 5 ms after the pulse
     dt = 1µs,             # Time step
     Lz = 200µm,           # Depth of the domain
     nz = 400,             # Number of cells in depth (0.5 µm each)

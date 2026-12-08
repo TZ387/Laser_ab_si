@@ -25,7 +25,7 @@ res = run_simulation(tissue, laser;
     nx = 60,              # Number of cells in x (15 µm each); a beam symmetric about x = 0 is computed on half of them
     ny = 60,              # in y
     nz = 160,             # and in depth (0.5 µm each)
-    t_end = 2.3ms,        # End of the simulation: 2 ms after the pulse
+    t_end = laser.duration + 2ms,   # End of the simulation: 2 ms after the pulse
     dt = 1µs,             # Time step
     T_initial = 36.0,     # Initial temperature [°C]
     probes = [0, 10µm, (w, 0, 0)],       # Temperature probes: depths on the beam axis or points (x, y, z)
