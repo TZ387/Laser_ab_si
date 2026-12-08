@@ -303,9 +303,9 @@ The file holds the fields of `res` ([Results](#results)) under the same names, w
 | `frames/` | The time-lapse frames, as one array per quantity (`t`, `I0`, `T`, `coagulation_depth`, `ablation_depth`) with the frame as the last index; left out when there are no frames |
 | `t_ablation` | Left out when nothing was ablated |
 | `tissue/` | The tissue properties. An absorption coefficient that changes with temperature is stored as a table at every 1 °C from 0 °C to the ablation temperature, with the temperatures in the first row and μ in the second; `load_simulation` interpolates in it |
-| `data/` | The values given as keywords; a `Laser` comes back as a named tuple |
+| `data/` | The values given as keywords; a `Laser` or a `Tissue` comes back as a named tuple |
 
-The attribute `units` of the file gives the units, those of the package. The arrays are compressed: the file of Example 5 takes 51 MB, against 258 MB in memory, most of it time-lapse frames, and is saved in about 2 s.
+The attribute `units` of the file gives the units, those of the package. The arrays are compressed: the file of Example 5 takes 51 MB, against 258 MB in memory, of which 230 MB are time-lapse frames. It is saved in about 2 s.
 
 To look inside a file, open it with [HDFView](https://www.hdfgroup.org/download-hdfview/) or the H5Web extension of VS Code, or read it with `h5read` in MATLAB or h5py in Python. MATLAB shows the arrays in the same order as Julia, `T_peak` as `[x, y, z]`. HDFView and Python show them in reverse order, `[z, y, x]`.
 
