@@ -282,6 +282,33 @@ Such a function should not start from the paper's 3000 cm⁻¹, which already in
 - `plot_slices(res, data)` shows the same kind of cross-sections of any 3D field: by default the peak temperature, or e.g. the fractional damage with `plot_slices(res, 1 .- exp.(-res.Omega); label = "Damage")`.
 - Switch on "Value under mouse" beside the sliders, then point at a cell with the mouse, in a cross-section or a map, to see its position and value, as in `x = 12.5 µm, y = -37.5 µm, Depth = 140 µm, Peak temperature (°C) = 85.23`. Switching it on the first time in a Julia session takes about 10 s.
 
+### Saving results
+
+`save_simulation` saves a result in an [HDF5](https://www.hdfgroup.org/solutions/hdf5/) file (`.h5`), and `load_simulation` reads it back:
+
+```julia
+save_simulation("Example5.h5", res)                    # the whole result
+save_simulation("Example5.h5", res; laser, dt = 1µs)   # with any values to keep with it
+res, data = load_simulation("Example5.h5")             # data.laser, data.dt
+plot_results(res)                                      # a loaded result works like the original
+```
+
+So a long simulation can be run once, and plotted, replayed and analysed later. The result does not hold the laser, the time step or the other settings of `run_simulation`, so pass those you want to keep as keywords. They can be numbers, text, arrays of numbers, a `Laser` or a `Tissue`. Functions, such as a beam profile, cannot be stored; they are left out with a warning.
+
+The file holds the fields of `res` ([Results](#results)) under the same names, with these differences:
+
+| In the file | Contents |
+|---|---|
+| `probes` | Positions of the probes, one column (x, y, z) per probe |
+| `frames/` | The time-lapse frames, as one array per quantity (`t`, `I0`, `T`, `coagulation_depth`, `ablation_depth`) with the frame as the last index; left out when there are no frames |
+| `t_ablation` | Left out when nothing was ablated |
+| `tissue/` | The tissue properties. An absorption coefficient that changes with temperature is stored as a table at every 1 °C from 0 °C to the ablation temperature, with the temperatures in the first row and μ in the second; `load_simulation` interpolates in it |
+| `data/` | The values given as keywords; a `Laser` comes back as a named tuple |
+
+The attribute `units` of the file gives the units, those of the package. The arrays are compressed: the file of Example 5 takes 51 MB, against 258 MB in memory, most of it time-lapse frames, and is saved in about 2 s.
+
+To look inside a file, open it with [HDFView](https://www.hdfgroup.org/download-hdfview/) or the H5Web extension of VS Code, or read it with `h5read` in MATLAB or h5py in Python. MATLAB shows the arrays in the same order as Julia, `T_peak` as `[x, y, z]`. HDFView and Python show them in reverse order, `[z, y, x]`.
+
 ### GPU
 
 With `use_gpu = true`, `run_simulation` and `ablation_threshold` run on an NVIDIA GPU with [CUDA.jl](https://cuda.juliagpu.org/). This needs an NVIDIA GPU with an up-to-date driver. The GPU computes in double precision, like the CPU, and its results agree with the CPU's to rounding error; they are returned as ordinary arrays either way.
@@ -598,6 +625,7 @@ The paper's own results are not fully consistent, so they are not used as refere
 | [src/Cavity.jl](src/Cavity.jl) | State of the tissue water above 100 °C: `cavity_state`, `ablation_temperature` |
 | [src/Beam.jl](src/Beam.jl) | Beam profiles: `gaussian`, `super_gaussian`, `flat_top`, `rectangle` |
 | [src/Solver.jl](src/Solver.jl) | `Laser`, `run_simulation` on the CPU or the GPU, `ablation_threshold`, `coagulation_depth`, `ablation_depth` |
+| [src/SimulationIO.jl](src/SimulationIO.jl) | `save_simulation`, `load_simulation`: results in HDF5 files |
 | [src/Plotting.jl](src/Plotting.jl) | `plot_results`, `plot_timelapse`, `plot_slices` (GLMakie) |
 | [Examples/](Examples) | Example scripts ([list](#examples)) |
 | [test/runtests.jl](test/runtests.jl) | Tests |

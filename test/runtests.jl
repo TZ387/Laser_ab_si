@@ -266,6 +266,30 @@ end
         @test ablation_threshold(skin, ones(300); grid...) ≈ F_th
     end
 
+    @testset "Saving and loading" begin
+        # A 3D run through ablation with μ(T), probes, snapshots and frames, and a 1D run with none of them, come back
+        # exactly, with the keywords; μ(T) as its table at every 1 °C, interpolated linearly in between
+        laser, kw = Laser(fluence = 1.5, duration = 300e-6), (t_end = 400e-6, dt = 1e-6, Lz = 50µm, nz = 100)
+        runs = (run_simulation(Tissue(mu = mu_skin), laser; beam = gaussian(20µm), Lx = 60µm, Ly = 40µm, nx = 6, ny = 4,
+                               probes = [0, (10µm, 5µm, 2µm)], snapshots = [100e-6, 200e-6], frames = 3, kw...),
+                run_simulation(skin, Laser(fluence = 0.1, duration = 100e-6); kw...))
+        @test runs[1].t_ablation !== nothing && runs[2].t_ablation === nothing
+        mktempdir() do dir
+            for res in runs
+                file = joinpath(dir, "result.h5")
+                save_simulation(file, res; laser, dt = kw.dt, note = "test", durations = (1:3) .* 1e-4)
+                loaded, data = load_simulation(file)
+                @test all(isequal(getfield(loaded, f), getfield(res, f)) for f in fieldnames(SimulationResult) if f != :tissue)
+                @test all(getfield(loaded.tissue, f) == getfield(res.tissue, f) for f in fieldnames(Tissue) if f != :mu)
+                μ, μ_saved = loaded.tissue.mu, res.tissue.mu
+                @test μ isa Real ? μ == μ_saved :
+                      μ.(0:265) == μ_saved.(0:265) && μ(100.5) ≈ (μ_saved(100) + μ_saved(101)) / 2
+                @test all(data.laser[f] == getfield(laser, f) for f in fieldnames(Laser))
+                @test data.dt == kw.dt && data.note == "test" && data.durations == (1:3) .* 1e-4
+            end
+        end
+    end
+
     @testset "GPU matches the CPU" begin
         if CUDA.functional()
             # A Gaussian beam through boiling and ablation with all the options, for a constant μ and a μ(T) that is a
