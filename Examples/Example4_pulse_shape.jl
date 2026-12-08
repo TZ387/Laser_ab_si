@@ -31,3 +31,4 @@ F_th = ablation_threshold(tissue, laser; t_end = τ, dt, Lz = 200µm, nz = 400)
 println("Ablation threshold:       ", round(F_th, digits = 3), " J/cm²")
 
 display(plot_results(res))
+# save_simulation("Example4.h5", res)   # store the results in an HDF5 file

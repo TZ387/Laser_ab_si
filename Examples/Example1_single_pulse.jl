@@ -25,3 +25,4 @@ println("Coagulation depth:        ", round(coagulation_depth(res) / µm, digits
 res.t_ablation === nothing || println("Ablation starts at ", round(res.t_ablation / µs, digits = 1), " µs")
 
 display(plot_results(res))
+# save_simulation("Example1.h5", res)   # store the results in an HDF5 file
