@@ -597,10 +597,14 @@ the 3D form of (13). This is roughly the time heat needs to diffuse across one c
 
 The tests check the code against exact references:
 
-- the analytic solution of heat diffusion below the boiling point;
-- energy conservation over a train of pulses;
+- analytic solutions of heat diffusion below the boiling point, for a pulse in 1D and for a Gaussian beam in 3D;
+- analytic solutions for cooling by air and by blood perfusion;
+- energy conservation, over a train of pulses and with several beams;
 - the energy needed to reach the onset of ablation without conduction;
+- the energy balance when tissue is ablated, without conduction;
 - the temperature profile without conduction, for a temperature-dependent absorption coefficient.
+
+They also check that a symmetric beam computed on a quarter of the box gives the same result as the whole box, that saved results load back unchanged, and that the GPU agrees with the CPU.
 
 The paper's own results are not fully consistent, so they are not used as references. With the default parameters:
 
