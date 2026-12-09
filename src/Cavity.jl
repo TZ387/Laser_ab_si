@@ -42,7 +42,12 @@ end
     return m.w * (q * dxdT - (m.cw - m.cv - m.r) * x + m.cw - dpdT / m.rho_w) + c_solid
 end
 
-# Cavity pressure p [MPa], relative volume v = V/V0 and vapour mass fraction x at temperature T [°C]
+"""
+    cavity_state(tissue, T)
+
+Pressure `p` [MPa], relative volume `v` = V/V0 and vapour mass fraction `x` of the water-filled cavities of the tissue
+at the temperature `T` [°C], as a named tuple.
+"""
 function cavity_state(m::Tissue, T)
     TK = T + T_K
     TK <= boiling_point(m) && return (p = m.p0, v = 1.0, x = 0.0)
@@ -51,7 +56,11 @@ function cavity_state(m::Tissue, T)
     return (p = p, v = v, x = (v - 1) / (m.r * TK * m.rho_w / p - 1))
 end
 
-# Temperature [°C] at which the cavity pressure reaches the tensile strength and ablation starts
+"""
+    ablation_temperature(tissue)
+
+Temperature [°C] at which the cavity pressure reaches the tensile strength `sigma_c` and ablation starts.
+"""
 function ablation_temperature(m::Tissue)
     lo, hi = boiling_point(m), boiling_point(m) + 1000
     for _ in 1:100

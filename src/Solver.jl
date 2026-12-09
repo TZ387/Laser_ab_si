@@ -2,7 +2,12 @@ using CUDA: CUDA, CuArray
 
 const R_gas = 8.314  # Molar gas constant [J/(mol·K)]
 
-# Train of flat-top laser pulses
+"""
+    Laser(; fluence, duration, n_pulses = 1, rep_rate = 0.0, delay = 0.0)
+
+A flat-top laser pulse of `fluence` [J/cm²] at the peak of the beam, lasting `duration` [s] and starting at `delay`
+[s], or a train of `n_pulses` such pulses at the repetition rate `rep_rate` [Hz].
+"""
 Base.@kwdef struct Laser
     fluence  :: Float64          # Fluence of one pulse [J/cm²]
     duration :: Float64          # Pulse duration [s]
@@ -42,6 +47,15 @@ end
 const Frame = @NamedTuple{t::Float64, I0::Float64, T::Array{Float32, 3}, coagulation_depth::Matrix{Float64},
                           ablation_depth::Matrix{Float64}}
 
+"""
+    SimulationResult
+
+Result of `run_simulation`: the temperatures [°C] at the probes over time (`t`, `T_probe`), at the snapshots
+(`t_snapshot`, `T_snapshot`), at the end (`T`) and their peak (`T_peak`), the damage integral `Omega`, the `fluence`
+delivered to each column and its `ablation_depth`, the onset of ablation `t_ablation` and the time-lapse `frames`.
+Arrays over the box are indexed `[x, y, z]`, with the cell centres in `x`, `y` and `z` [cm], and ablated tissue is NaN
+in the temperatures. The README describes each field.
+"""
 struct SimulationResult
     tissue         :: Tissue
     x              :: Vector{Float64}             # Lateral cell centres [cm]
@@ -309,18 +323,28 @@ function with_fluence(I, F, dt, t_end)
     return I isa AbstractVector ? s .* I : t -> s * I(t)
 end
 
-# Depth [cm] of the tissue ablated from the column nearest to (x, y), by default the beam axis
+"""
+    ablation_depth(res; x = 0.0, y = 0.0)
+
+Depth [cm] of the tissue ablated from the column of `res` nearest to (`x`, `y`) [cm], by default the beam axis.
+"""
 ablation_depth(res::SimulationResult; x = 0.0, y = 0.0) = res.ablation_depth[nearest(res.x, x), nearest(res.y, y)]
 
-# Depth [cm] at which the damage integral drops to Ω = 0.5 in the column nearest to (x, y), by default the beam axis,
-# interpolated in log Ω; 0 when the surface is not coagulated. Ablated tissue, which keeps its damage, counts.
+"""
+    coagulation_depth(res; x = 0.0, y = 0.0)
+    coagulation_depth(Ω, z)
+
+Depth [cm] at which the damage integral drops to Ω = 0.5 in the column of `res` nearest to (`x`, `y`) [cm], by default
+the beam axis, interpolated in log Ω. It is measured from the original surface, so ablated tissue, which keeps its
+damage, counts. It is 0 when the surface is not coagulated, and the depth of the bottom cell when the whole column is.
+The second form takes the damage integral `Ω` of a column at the depths `z`.
+"""
 function coagulation_depth(res::SimulationResult; x = 0.0, y = 0.0)
     Ω = res.Omega[nearest(res.x, x), nearest(res.y, y), :]
     Ω[end] >= 0.5 && @warn "The whole domain is coagulated; increase the depth"
     return coagulation_depth(Ω, res.z)
 end
 
-# The same for a column with damage integral Ω at the depths z, the bottom when it is coagulated throughout
 coagulation_depth(Ω::AbstractVector, z) = front_depth(Ω, z, 0.5, log)
 
 # Depth at which the values v at the depths z fall below level, interpolated linearly in f(v); 0 when v[1] is below

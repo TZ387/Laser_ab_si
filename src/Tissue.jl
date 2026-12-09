@@ -1,6 +1,12 @@
-# Tissue properties. Defaults are human skin from Majaron et al., Appl. Phys. B 69, 71 (1999), Table 1, except the
-# water, vapour and blood properties at the end; those of blood are from the IT'IS Foundation tissue database. Units as
-# in MCmatlab, with cm and kg; pressures are in J/cm³, which is MPa.
+"""
+    Tissue(; keywords...)
+
+Tissue properties. The defaults are human skin from Majaron et al., Appl. Phys. B 69, 71 (1999), Table 1, plus
+properties of water, water vapour and blood; those of blood are from the IT'IS Foundation tissue database. Change any
+of them with a keyword, e.g. `Tissue(mu = 2500, sigma_c = 3.0)`; `mu` can also be a function of the temperature [°C].
+Units as in MCmatlab, with cm and kg; pressures are in J/cm³, which is MPa. `fieldnames(Tissue)` lists the fields, and
+the README describes them.
+"""
 Base.@kwdef struct Tissue{M}
     w       :: Float64 = 0.70      # Water content (mass fraction)
     mu      :: M       = 3000.0    # Absorption coefficient [1/cm], or a function of the temperature [°C]
