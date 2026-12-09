@@ -469,7 +469,7 @@ Their data, read off their Fig. 10 (whose fluence is half the peak fluence of th
 
 $$\mu(T) = \frac{9430\ {\rm cm^{-1}}}{1 + \max(T - 80\ °{\rm C},\ 0)/102\ {\rm K}},$$
 
-which drops to 3360 cm⁻¹ at the ablation temperature.
+which drops to 3350 cm⁻¹ at the ablation temperature.
 
 The paper's constant 3000 cm⁻¹ is an effective value, measured during ablation, which already contains this drop. A $\mu(T)$ must therefore start from the value at low intensity, not from 3000 cm⁻¹, or the drop is counted twice.
 
