@@ -140,35 +140,43 @@ nearest(c, p) = argmin(abs.(c .- p))
 unfold(A, dims, on) = on ? cat(reverse(A; dims), A; dims) : A
 
 """
-    run_simulation(tissue, laser; t_end, dt, Lz, nz, Lx = 0.0, Ly = 0.0, nx = 1, ny = 1, beam = (x, y) -> 1.0,
-                   T_initial = 36.0, h_air = 0.0, T_air = T_initial, perfusion = 0.0, T_blood = T_initial,
-                   stop_at_ablation = false, probes = [], snapshots = [], record_every = 1, live = false,
-                   frames = live ? 100 : 0, use_gpu = false)
-    run_simulation(tissue, [laser1 => beam1, laser2 => beam2, ...]; kwargs...)
+    run_simulation(tissue, laser; t_end, dt, Lz, nz, keywords...)
+    run_simulation(tissue, [laser1 => beam1, laser2 => beam2, ...]; t_end, dt, Lz, nz, keywords...)
 
-Simulate the temperature field from `t = 0` to `t_end` [s] with time step `dt` [s] in a box of `Lx` × `Ly` ×
-`Lz` [cm], divided into `nx` × `ny` × `nz` cells, with `x` from `-Lx/2` to `Lx/2`, `y` from `-Ly/2` to `Ly/2` and
-the depth `z` from 0 to `Lz`. The default `nx = ny = 1` with `Lx = Ly = 0` is one column on the beam axis, the 1D
-model. `laser` is the intensity entering the tissue at the peak of the beam: a `Laser`, a function `I(t)` [W/cm²]
-of the time [s], or a vector whose element `n` is the intensity [W/cm²] from `(n - 1)dt` to `n dt`, zero after its
-end. `beam(x, y)` is the lateral profile, the local intensity relative to the peak at the position `x`, `y` [cm].
-Several beams, each with its own intensity and profile, are given as an array of pairs `laser => beam` in place
-of `laser`; their intensities add up. The surface loses heat to the air at `T_air` [°C] with the heat transfer
-coefficient `h_air` [W/(cm²·K)]: 0 for an insulated surface, `Inf` for one held at `T_air`. Blood at `T_blood`
-[°C] perfuses the tissue at the rate `perfusion` [1/s], a number or a function of the depth [cm], and takes up
-heat at `perfusion` ρ_b c_b (T - `T_blood`) per unit volume (Pennes). The sides of the box are insulated. When
-every beam is symmetric about `x = 0` or `y = 0`, the box is simulated on one half of an even number of cells,
-which the insulated side mirrors, and the results are mirrored back. A cell that reaches the ablation temperature
-is ablated together with the cells above it, which takes their heat away; the light then enters the tissue at the
-new surface. With `stop_at_ablation = true` the simulation stops at the onset of ablation instead. The
-temperature at the `probes`, given as depths [cm] on the beam axis or as points `(x, y, z)` [cm], is recorded every
-`record_every` steps, and the whole field at the `snapshots` times [s]; both are NaN in ablated tissue, and a probe
-also next to it.
-When the absorption coefficient `tissue.mu` is a function of the temperature [°C], each cell absorbs the light with
-the coefficient at its own temperature.
-`frames` time-lapse frames are recorded at equal intervals, for `plot_timelapse`; with `live = true` they are also
-shown during the run. With `use_gpu = true` the time loop runs on an NVIDIA GPU with CUDA.jl; the results are
-ordinary arrays either way.
+Simulate the temperature in the tissue from `t = 0` to `t_end`, and return a `SimulationResult`.
+
+`laser` is the intensity entering the tissue at the peak of the beam, given as one of:
+- a `Laser`: flat-top pulses;
+- a function `I(t)` [W/cm²] of the time [s];
+- a vector, whose element `n` is the intensity [W/cm²] from `(n - 1)dt` to `n dt`, and zero after its end.
+
+Several beams, each with its own intensity and profile, are given as an array of pairs `laser => beam` in place of
+`laser`. Their intensities add up.
+
+Keywords, with lengths in cm, times in s and temperatures in °C:
+- `t_end`, `dt`: end of the simulation and time step.
+- `Lz`, `nz`: depth of the box and its number of cells in depth.
+- `Lx = 0.0`, `Ly = 0.0`, `nx = 1`, `ny = 1`: width of the box in x and y, centred on the beam axis, and its number
+  of cells in each. The defaults are a single column on the beam axis: the 1D model.
+- `beam = (x, y) -> 1.0`: lateral profile, the intensity relative to the peak at the position `x`, `y`.
+- `T_initial = 36.0`: initial temperature.
+- `h_air = 0.0`, `T_air = T_initial`: the surface loses heat to air at `T_air`, with the heat transfer coefficient
+  `h_air` [W/(cm²·K)]; 0 for an insulated surface, `Inf` for one held at `T_air`.
+- `perfusion = 0.0`, `T_blood = T_initial`: blood at `T_blood` perfuses the tissue at the rate `perfusion` [1/s], a
+  number or a function of the depth, and takes up heat at `perfusion * rho_b * cb * (T - T_blood)` per unit volume.
+- `stop_at_ablation = false`: stop at the onset of ablation, as in the paper.
+- `probes = []`: where to record the temperature over time: depths on the beam axis, or points `(x, y, z)`.
+- `record_every = 1`: interval of the probe records, in time steps.
+- `snapshots = []`: times at which to record the whole temperature field.
+- `frames = 0`: number of time-lapse frames at equal intervals, for `plot_timelapse`; 100 with `live = true`.
+- `live = false`: show the time-lapse during the run.
+- `use_gpu = false`: run the time loop on an NVIDIA GPU with CUDA.jl; the results are ordinary arrays either way.
+
+A cell that reaches the ablation temperature is ablated together with the cells above it, which takes their heat
+away. The light then enters the tissue at the new surface. Ablated tissue is NaN in the temperatures, and so is a probe
+next to it. When `tissue.mu` is a function of the temperature, each cell absorbs the light with the coefficient at its
+own temperature. The sides of the box are insulated. When every beam is symmetric about `x = 0` or `y = 0`, only half
+of an even number of cells is simulated, and the results are mirrored back.
 """
 function run_simulation(m::Tissue, l; use_gpu = false, kwargs...)
     use_gpu && !CUDA.functional() && error("use_gpu = true, but CUDA.jl found no usable NVIDIA GPU")
