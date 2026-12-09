@@ -266,6 +266,20 @@ end
         @test ablation_threshold(skin, ones(300); grid...) ≈ F_th
     end
 
+    @testset "Default time step" begin
+        # 0.9 of the stability limit rounded down to two significant digits: 1 µs for cells of 0.5 µm (limit 1.125 µs)
+        # and 4 µs for 1 µm (4.5 µs), with the results of that dt given
+        laser, grid = Laser(fluence = 1.5, duration = 300e-6), (t_end = 400e-6, Lz = 100µm, nz = 200)
+        res = run_simulation(skin, laser; grid...)
+        @test res.dt == 1e-6 && isequal(res.T, run_simulation(skin, laser; grid..., dt = 1e-6).T)
+        @test run_simulation(skin, laser; t_end = 400e-6, Lz = 100µm, nz = 100).dt == 4e-6
+        pulse(t) = t < 300e-6 ? 1.0 : 0.0
+        @test ablation_threshold(skin, pulse; grid...) == ablation_threshold(skin, pulse; grid..., dt = 1e-6)
+        # An intensity vector, whose elements last dt, needs it given, and so does a tissue without conduction
+        @test_throws ErrorException run_simulation(skin, ones(10); grid...)
+        @test_throws ErrorException run_simulation(Tissue(k = 0.0), laser; grid...)
+    end
+
     @testset "Saving and loading" begin
         # A 3D run through ablation with μ(T), probes, snapshots and frames, and a 1D run with none of them, come back
         # exactly, with the keywords; μ(T) as its table at every 1 °C, interpolated linearly in between

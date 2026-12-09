@@ -4,9 +4,9 @@ using HDF5: HDF5, h5open, attrs, create_group
     save_simulation(file, res; data...)
 
 Save the result `res` of `run_simulation` in the HDF5 file `file`, which is overwritten, with any further values to
-keep with it given as keywords, such as `laser` or `dt = 1µs`: numbers, strings, arrays of numbers, and named tuples,
-`Laser`s and `Tissue`s of these. The datasets are named after the fields of `res`, and the keywords are in the group
-`data`.
+keep with it given as keywords, such as `laser` or `note = "first try"`: numbers, strings, arrays of numbers, and
+named tuples, `Laser`s and `Tissue`s of these. The datasets are named after the fields of `res`, and the keywords are
+in the group `data`.
 """
 function save_simulation(file, res::SimulationResult; data...)
     h5open(file, "w") do f

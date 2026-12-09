@@ -131,7 +131,7 @@ laser = t -> t <= τ ? 2F / τ * sin(π * t / τ)^2 : 0.0
 
 The function is evaluated at the middle of each time step, so `dt` should be short compared with how fast the pulse changes.
 
-**3. A vector of intensities** in W/cm², one per time step, such as a measured pulse shape resampled to the time step. Element `n` is the intensity from `(n - 1)dt` to `n dt`, and after the end of the vector the intensity is zero. For example, the same sin² pulse:
+**3. A vector of intensities** in W/cm², one per time step, such as a measured pulse shape resampled to the time step. Element `n` is the intensity from `(n - 1)dt` to `n dt`, and after the end of the vector the intensity is zero. `dt` must then be given to `run_simulation`. For example, the same sin² pulse:
 
 ```julia
 dt = 1µs                                                  # the time step of run_simulation
@@ -147,7 +147,7 @@ For a function or a vector, the fluence is the integral of the intensity over ti
 | Keyword | Default | Meaning |
 |---|---|---|
 | `t_end` | required | End of the simulation [s] |
-| `dt` | required | Time step [s] |
+| `dt` | 0.9 × stability limit | Time step [s]; must be given for a vector of intensities ([below](#choosing-the-grid-and-the-time-step)) |
 | `Lz`, `nz` | required | Depth of the simulated tissue [cm], and the number of layers it is divided into |
 | `Lx`, `Ly`, `nx`, `ny` | 0, 0, 1, 1 | Width of the simulated tissue in x and y [cm], and the number of cells in each direction; the defaults give a 1D simulation |
 | `beam` | uniform | Beam profile: a function of the position `(x, y)` [cm] relative to the beam axis, with a maximum of 1 |
@@ -167,7 +167,7 @@ For a function or a vector, the fluence is the integral of the intensity over ti
 The simulated tissue is a box, `Lx` × `Ly` wide and `Lz` deep, divided into `nx` × `ny` × `nz` cells. Some rules of thumb:
 
 - **Layer thickness** `Lz/nz`: much smaller than the absorption depth $1/\mu$, which is 3.3 µm for skin. Most examples use 0.5 µm, as the paper does for single pulses. Example 3, a pulse train in a deeper box, uses 1 µm, again as in the paper. Thicker layers spread the absorbed light over too much tissue, and ablation then starts only at much higher fluences.
-- **Time step** `dt`: below the stability limit, which is about 1.1 µs for layers of 0.5 µm and 4.5 µs for 1 µm. If `dt` is too large, `run_simulation` stops with an error that gives the limit.
+- **Time step** `dt`: below the stability limit, which is about 1.1 µs for layers of 0.5 µm and 4.5 µs for 1 µm. Without `dt`, `run_simulation` takes 0.9 of the limit, rounded down to two significant digits: 1 µs and 4 µs. `res.dt` holds the time step used. The limit depends only on the grid, so a pulse that changes within a few time steps needs a shorter `dt`. If `dt` is too large, `run_simulation` stops with an error that gives the limit.
 - **Depth** `Lz`: larger than the ablation and coagulation depths plus the distance that heat travels during the simulation. In a time $t$, heat travels about the diffusion length $\sqrt{4Dt}$, with $D \approx 1.1 \times 10^{-3}$ cm²/s for skin: about 50 µm in 5 ms. Example 1 uses 200 µm.
 - **Width** `Lx`, `Ly`: the sides of the box reflect heat, so they should be further from the edge of the beam than the diffusion length.
 - **Lateral cells**: for a beam that is symmetric about x = 0 or y = 0, use an even `nx` or `ny`. Then only half of the box, or a quarter, is computed, which is faster. The results still cover the whole box.
@@ -187,6 +187,7 @@ The simulated tissue is a box, `Lx` × `Ly` wide and `Lz` deep, divided into `nx
 | `res.t_ablation` | Time at which ablation started [s], or `nothing` |
 | `res.fluence` | Fluence delivered to each column [J/cm²] |
 | `res.frames` | Time-lapse frames, for `plot_timelapse` |
+| `res.dt` | Time step [s] |
 
 Ablated tissue is `NaN` in `res.T`, `res.T_snapshot` and the probes, while `res.T_peak` and `res.Omega` keep the values it reached before it was ablated.
 
@@ -289,13 +290,13 @@ Such a function should not start from the paper's 3000 cm⁻¹, which already in
 `save_simulation` saves a result in an [HDF5](https://www.hdfgroup.org/solutions/hdf5/) file (`.h5`), and `load_simulation` reads it back:
 
 ```julia
-save_simulation("Example5.h5", res)                    # the whole result
-save_simulation("Example5.h5", res; laser, dt = 1µs)   # with any values to keep with it
-res, data = load_simulation("Example5.h5")             # data.laser, data.dt
-plot_results(res)                                      # a loaded result works like the original
+save_simulation("Example5.h5", res)                              # the whole result
+save_simulation("Example5.h5", res; laser, note = "first try")   # with any values to keep with it
+res, data = load_simulation("Example5.h5")                       # data.laser, data.note
+plot_results(res)                                                # a loaded result works like the original
 ```
 
-So a long simulation can be run once, and plotted, replayed and analysed later. The result does not hold the laser, the time step or the other settings of `run_simulation`, so pass those you want to keep as keywords. They can be numbers, text, arrays of numbers, a `Laser` or a `Tissue`. Functions, such as a beam profile, cannot be stored; they are left out with a warning.
+So a long simulation can be run once, and plotted, replayed and analysed later. The result holds the time step, but not the laser or the other settings of `run_simulation`, so pass those you want to keep as keywords. They can be numbers, text, arrays of numbers, a `Laser` or a `Tissue`. Functions, such as a beam profile, cannot be stored; they are left out with a warning.
 
 The file holds the fields of `res` ([Results](#results)) under the same names, with these differences:
 
@@ -575,6 +576,7 @@ the 3D form of (13). This is roughly the time heat needs to diffuse across one c
 
 - The surface cell, with one neighbour in depth and the air above, has the shorter limit only when $h > 2k/\Delta z$, which is 84 W/(cm²·K) at $\Delta z$ = 1 µm. At $h = \infty$ its limit is $\rho c / [k\,(2/\Delta x^2 + 2/\Delta y^2 + 3/\Delta z^2)]$.
 - `run_simulation` stops with an error if `dt` is larger than either limit.
+- Without `dt`, `run_simulation` takes 0.9 of the limit, rounded down to two significant digits. At the limit, a zigzag in temperature from cell to cell would change sign in every step without decaying; at 0.9 of it, it shrinks by 20 % per step. Without conduction ($k = 0$, or a single cell and no air) there is no limit, and `dt` must be given.
 - The limit uses $c$, the heat capacity below 100 °C. It also holds above 100 °C, as $c_{\rm eff} \ge c$ at all temperatures for skin.
 - Perfusion would shorten the limit by a fraction $\omega \rho_b c_b \Delta z^2 / (2k)$, which is $10^{-4}$ for $\omega = 2 \times 10^{-3}$ s⁻¹ and $\Delta z$ = 0.1 mm, so it is left out.
 
@@ -604,7 +606,7 @@ The tests check the code against exact references:
 - the energy balance when tissue is ablated, without conduction;
 - the temperature profile without conduction, for a temperature-dependent absorption coefficient.
 
-They also check that a symmetric beam computed on a quarter of the box gives the same result as the whole box, that saved results load back unchanged, and that the GPU agrees with the CPU.
+They also check that a symmetric beam computed on a quarter of the box gives the same result as the whole box, that the default time step is 0.9 of the stability limit rounded down, that saved results load back unchanged, and that the GPU agrees with the CPU.
 
 The paper's own results are not fully consistent, so they are not used as references. With the default parameters:
 

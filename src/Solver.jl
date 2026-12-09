@@ -52,9 +52,9 @@ const Frame = @NamedTuple{t::Float64, I0::Float64, T::Array{Float32, 3}, coagula
 
 Result of `run_simulation`: the temperatures [°C] at the probes over time (`t`, `T_probe`), at the snapshots
 (`t_snapshot`, `T_snapshot`), at the end (`T`) and their peak (`T_peak`), the damage integral `Omega`, the `fluence`
-delivered to each column and its `ablation_depth`, the onset of ablation `t_ablation` and the time-lapse `frames`.
-Arrays over the box are indexed `[x, y, z]`, with the cell centres in `x`, `y` and `z` [cm], and ablated tissue is NaN
-in the temperatures. The README describes each field.
+delivered to each column and its `ablation_depth`, the onset of ablation `t_ablation`, the time-lapse `frames` and the
+time step `dt`. Arrays over the box are indexed `[x, y, z]`, with the cell centres in `x`, `y` and `z` [cm], and
+ablated tissue is NaN in the temperatures. The README describes each field.
 """
 struct SimulationResult
     tissue         :: Tissue
@@ -62,6 +62,7 @@ struct SimulationResult
     y              :: Vector{Float64}
     z              :: Vector{Float64}             # Depths of the cell centres [cm]
     fluence        :: Matrix{Float64}             # Fluence delivered to each column [J/cm²]
+    dt             :: Float64                     # Time step [s]
     t              :: Vector{Float64}             # Times of the probe samples [s]
     probes         :: Vector{NTuple{3, Float64}}  # Probe positions (x, y, z) [cm]
     T_probe        :: Matrix{Float64}             # Temperature at the probes [°C], (length(t), length(probes))
@@ -139,23 +140,45 @@ nearest(c, p) = argmin(abs.(c .- p))
 # The array A mirrored along dimension dims and joined to it, when on
 unfold(A, dims, on) = on ? cat(reverse(A; dims), A; dims) : A
 
+# Time step [s], dt or by default 0.9 of the stability limit rounded down to two significant digits, and the
+# conductances over it [J/(cm³·K)] of a cell to a neighbour in x, y and z, none with a single cell across, and of the
+# surface cell to the air, in series with its upper half. The keywords are those of run_simulation.
+function time_step(m::Tissue, dt, lasers; Lz, nz, Lx = 0.0, Ly = 0.0, nx = 1, ny = 1, h_air = 0.0, _...)
+    dz = Lz / nz
+    G_x, G_y, G_z = (n > 1 ? m.k / (L / n)^2 : 0.0 for (n, L) in ((nx, Lx), (ny, Ly), (nz, Lz)))  # per unit time
+    G_air = 1 / (1 / h_air + dz / (2 * m.k)) / dz
+    # Stability limit, eq. (13) in 3D; the surface cell sets it when h_air > 2k/Δz
+    dt_max = m.rho * (m.w * m.cw + (1 - m.w) * m.cs) / (2(G_x + G_y + G_z) + max(0.0, G_air - G_z))
+    if dt === nothing
+        any(l -> l isa AbstractVector, lasers) && error("an intensity vector needs dt, the duration of its elements")
+        isfinite(dt_max) || error("without heat conduction there is no stability limit to set dt by; give dt")
+        dt = round(0.9dt_max, RoundDown, sigdigits = 2)
+    end
+    dt <= dt_max || error("dt = $(round(dt / µs, sigdigits = 3)) µs is above the stability limit of ",
+                          "$(round(dt_max / µs, RoundDown, sigdigits = 3)) µs")
+    return dt, (G_x, G_y, G_z, G_air) .* dt
+end
+
 """
-    run_simulation(tissue, laser; t_end, dt, Lz, nz, keywords...)
-    run_simulation(tissue, [laser1 => beam1, laser2 => beam2, ...]; t_end, dt, Lz, nz, keywords...)
+    run_simulation(tissue, laser; t_end, Lz, nz, keywords...)
+    run_simulation(tissue, [laser1 => beam1, laser2 => beam2, ...]; t_end, Lz, nz, keywords...)
 
 Simulate the temperature in the tissue from `t = 0` to `t_end`, and return a `SimulationResult`.
 
 `laser` is the intensity entering the tissue at the peak of the beam, given as one of:
 - a `Laser`: flat-top pulses;
 - a function `I(t)` [W/cm²] of the time [s];
-- a vector, whose element `n` is the intensity [W/cm²] from `(n - 1)dt` to `n dt`, and zero after its end.
+- a vector, whose element `n` is the intensity [W/cm²] from `(n - 1)dt` to `n dt`, and zero after its end; it needs
+  `dt`.
 
 Several beams, each with its own intensity and profile, are given as an array of pairs `laser => beam` in place of
 `laser`. Their intensities add up.
 
 Keywords, with lengths in cm, times in s and temperatures in °C:
-- `t_end`, `dt`: end of the simulation and time step.
+- `t_end`: end of the simulation.
 - `Lz`, `nz`: depth of the box and its number of cells in depth.
+- `dt`: time step. By default 0.9 of the stability limit, rounded down to two significant digits: 1 µs for cells
+  0.5 µm deep. It must be given for an intensity vector, and without heat conduction, which sets no limit.
 - `Lx = 0.0`, `Ly = 0.0`, `nx = 1`, `ny = 1`: width of the box in x and y, centred on the beam axis, and its number
   of cells in each. The defaults are a single column on the beam axis: the 1D model.
 - `beam = (x, y) -> 1.0`: lateral profile, the intensity relative to the peak at the position `x`, `y`.
@@ -183,23 +206,16 @@ function run_simulation(m::Tissue, l; use_gpu = false, kwargs...)
     return run_simulation(m, l, use_gpu ? CuArray : Array; kwargs...)  # the array type as an argument keeps the loop type-stable
 end
 
-function run_simulation(m::Tissue, l, ::Type{A}; t_end, dt, Lz, nz, Lx = 0.0, Ly = 0.0, nx = 1, ny = 1,
+function run_simulation(m::Tissue, l, ::Type{A}; t_end, dt = nothing, Lz, nz, Lx = 0.0, Ly = 0.0, nx = 1, ny = 1,
                         beam = (x, y) -> 1.0, T_initial = 36.0, h_air = 0.0, T_air = T_initial,
                         perfusion = 0.0, T_blood = T_initial, stop_at_ablation = false, probes = Float64[],
                         snapshots = Float64[], record_every = 1, live = false, frames = live ? 100 : 0) where {A}
-    dx, dy, dz = Lx / nx, Ly / ny, Lz / nz
-    h_eff = 1 / (1 / h_air + dz / (2 * m.k))  # the air in series with the upper half of the surface cell
-    g_x, g_y, g_z = (n > 1 ? m.k * dt / d^2 : 0.0 for (n, d) in ((nx, dx), (ny, dy), (nz, dz)))
-    g_air = h_eff * dt / dz
-    # Stability limit, eq. (13) in 3D, from the conductances, which are proportional to dt; a single cell across has no
-    # conduction, and the surface cell sets the limit when h_air > 2k/Δz
-    dt_max = dt * m.rho * (m.w * m.cw + (1 - m.w) * m.cs) / (2(g_x + g_y + g_z) + max(0.0, g_air - g_z))
-    dt <= dt_max || error("dt = $(round(dt / µs, sigdigits = 3)) µs is above the stability limit of ",
-                          "$(round(dt_max / µs, RoundDown, sigdigits = 3)) µs")
-
-    x, y, z = centres(Lx, nx), centres(Ly, ny), ((1:nz) .- 0.5) .* dz
     beams = l isa AbstractArray{<:Pair} ? vec(l) : [l => beam]
     lasers = first.(beams)
+    # dt is set here, before the closures below capture it, which keeps it from being boxed
+    dt, (g_x, g_y, g_z, g_air) = time_step(m, dt, lasers; Lz, nz, Lx, Ly, nx, ny, h_air)
+    dx, dy, dz = Lx / nx, Ly / ny, Lz / nz
+    x, y, z = centres(Lx, nx), centres(Ly, ny), ((1:nz) .- 0.5) .* dz
     offsets(d) = ((1:8) .- 4.5) ./ 8 .* d  # a profile is averaged over 8 × 8 points per cell
     average(f) = [sum(f(xi + u, yj + v) for u in offsets(dx), v in offsets(dy)) / 64 for xi in x, yj in y]
     profiles = stack(average.(last.(beams)))  # (x, y, beam)
@@ -295,8 +311,8 @@ function run_simulation(m::Tissue, l, ::Type{A}; t_end, dt, Lz, nz, Lx = 0.0, Ly
         map!((Tp, T) -> ifelse(T > Tp, T, Tp), T_peak, T_peak, T)
     end
 
-    return SimulationResult(m, x, y, z, sum(F_total[b] .* profiles[:, :, b] for b in eachindex(beams)), t_rec, probes,
-                            T_probe(), t_snap, mirror(reshape(T_snap, size(T)..., length(t_snap))), frame_list,
+    return SimulationResult(m, x, y, z, sum(F_total[b] .* profiles[:, :, b] for b in eachindex(beams)), dt, t_rec,
+                            probes, T_probe(), t_snap, mirror(reshape(T_snap, size(T)..., length(t_snap))), frame_list,
                             mirror(Array(T_peak) .- T_K), mirror(Array(T) .- T_K), mirror(Array(Omega)), ablated(),
                             t_ablation)
 end
@@ -310,7 +326,9 @@ the fluence of one pulse, otherwise the fluence delivered up to `t_end`. `t_end`
 of the last pulse or of the intensity vector, and must be given for an intensity function. `kwargs`
 go to `run_simulation`. Only a single beam is allowed, with its profile given by the keyword `beam`.
 """
-function ablation_threshold(m::Tissue, l; tol = 1e-4, dt, t_end = irradiation_end(l, dt), kwargs...)
+function ablation_threshold(m::Tissue, l; tol = 1e-4, dt = nothing, t_end = nothing, kwargs...)
+    dt = first(time_step(m, dt, (l,); kwargs...))  # the time step of the runs, which with_fluence needs
+    t_end = @something(t_end, irradiation_end(l, dt))
     ablates(F) = run_simulation(m, with_fluence(l, F, dt, t_end); t_end, dt, stop_at_ablation = true,
                                 kwargs...).t_ablation !== nothing
     lo, hi = 0.0, 1.0
