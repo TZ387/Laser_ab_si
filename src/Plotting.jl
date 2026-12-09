@@ -60,6 +60,13 @@ function zone_lines!(ax, x, y, z, T, D, A, ix, iy, T0)
     end
 end
 
+# Map of the values A over the surface, on the cell centres x, y [µm], with a colour bar; returns the axis
+function surface_map!(pos, x, y, A, title, label, colorrange = Makie.automatic)
+    ax = Axis(pos[1, 1]; xlabel = "x (µm)", ylabel = "y (µm)", aspect = DataAspect(), title)
+    Colorbar(pos[1, 2], heatmap!(ax, x, y, A; colorrange, inspector_label = cell_label((x, y), A, label)); label)
+    return ax
+end
+
 """
     plot_results(res)
 
@@ -109,26 +116,18 @@ function plot_results(res::SimulationResult)
                 res.tissue.T0)
     probe_markers!(ax, res.probes, (1, 2, 3))
 
-    ax = Axis(fig[2, 3][1, 1], xlabel = "x (µm)", ylabel = "y (µm)", aspect = DataAspect(), title = "Delivered fluence")
-    label = "Fluence (J/cm²)"
-    hm = heatmap!(ax, x, y, res.fluence, inspector_label = cell_label((x, y), res.fluence, label))
+    ax = surface_map!(fig[2, 3], x, y, res.fluence, "Delivered fluence", "Fluence (J/cm²)")
     probe_markers!(ax, res.probes, (1, 2))
-    Colorbar(fig[2, 3][1, 2], hm; label)
 
+    A = res.ablation_depth ./ µm
     volume = sum(res.ablation_depth) * (res.x[2] - res.x[1]) * (res.y[2] - res.y[1])
-    ax = Axis(fig[3, 3][1, 1], xlabel = "x (µm)", ylabel = "y (µm)", aspect = DataAspect(),
-              title = "Ablation depth; ablated volume $(round(volume / mm^3, sigdigits = 3)) mm³")
-    A, label = res.ablation_depth ./ µm, "Ablation depth (µm)"
-    hm = heatmap!(ax, x, y, A, colorrange = (0, max(maximum(A), 1)), inspector_label = cell_label((x, y), A, label))
-    Colorbar(fig[3, 3][1, 2], hm; label)
+    surface_map!(fig[3, 3], x, y, A, "Ablation depth; ablated volume $(round(volume / mm^3, sigdigits = 3)) mm³",
+                 "Ablation depth (µm)", (0, max(maximum(A), 1)))
 
     volume = count(>=(0.5), res.Omega) * prod(c[2] - c[1] for c in (res.x, res.y, res.z))
-    ax = Axis(fig[4, 3][1, 1], xlabel = "x (µm)", ylabel = "y (µm)", aspect = DataAspect(),
-              title = "Coagulation depth; coagulated volume $(round(volume / mm^3, sigdigits = 3)) mm³")
-    label = "Coagulation depth (µm)"
-    hm = heatmap!(ax, x, y, depth, colorrange = (0, max(maximum(depth), 1)),
-                  inspector_label = cell_label((x, y), depth, label))
-    Colorbar(fig[4, 3][1, 2], hm; label)
+    surface_map!(fig[4, 3], x, y, depth,
+                 "Coagulation depth; coagulated volume $(round(volume / mm^3, sigdigits = 3)) mm³",
+                 "Coagulation depth (µm)", (0, max(maximum(depth), 1)))
     return fig
 end
 
