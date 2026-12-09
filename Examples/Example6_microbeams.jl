@@ -22,7 +22,6 @@ res = run_simulation(tissue, laser;
     ny = 80,              # in y
     nz = 120,             # and in depth (0.5 µm each)
     t_end = laser.duration + 1ms,   # End of the simulation: 1 ms after the pulse
-    dt = 1µs,             # Time step
     T_initial = 36.0,     # Initial temperature [°C]
     probes = [0, (pitch / 2, 0, 0)],   # Surface temperature on the central microbeam and between two microbeams
     snapshots = [300µs],               # Times of the temperature fields

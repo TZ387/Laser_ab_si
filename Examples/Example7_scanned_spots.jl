@@ -24,7 +24,6 @@ res = run_simulation(tissue, beams;
     ny = 36,              # in y
     nz = 160,             # and in depth (0.5 µm each)
     t_end = 1.8ms,        # End of the simulation: 0.3 ms after the last pulse
-    dt = 1µs,             # Time step
     T_initial = 36.0,     # Initial temperature [°C]
     probes = [(-250µm, 0, 0), (0, 0, 0), (0, 300µm, 0)],  # Surface temperature on the first two spots of the scan
                                                           # and in the middle of the pattern

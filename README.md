@@ -45,7 +45,6 @@ laser = Laser(fluence = 0.6, duration = 300µs)      # one pulse of 0.6 J/cm² l
 
 res = run_simulation(tissue, laser;
                      t_end = 5.3ms,                  # simulate until 5.3 ms, i.e. 5 ms after the pulse
-                     dt = 1µs,                       # time step
                      Lz = 200µm, nz = 400,           # 200 µm of tissue, in 400 layers of 0.5 µm
                      probes = [0, 10µm, 20µm])       # record the temperature at these depths
 

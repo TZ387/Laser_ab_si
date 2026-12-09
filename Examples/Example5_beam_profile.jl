@@ -26,7 +26,6 @@ res = run_simulation(tissue, laser;
     ny = 60,              # in y
     nz = 160,             # and in depth (0.5 µm each)
     t_end = laser.duration + 2ms,   # End of the simulation: 2 ms after the pulse
-    dt = 1µs,             # Time step
     T_initial = 36.0,     # Initial temperature [°C]
     probes = [0, 10µm, (w, 0, 0)],       # Temperature probes: depths on the beam axis or points (x, y, z)
     snapshots = [300µs, 600µs, 1.2ms],   # Times of the temperature fields

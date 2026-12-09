@@ -10,7 +10,6 @@ laser = Laser(
 
 res = run_simulation(tissue, laser;
     t_end = laser.duration + 5ms,   # End of the simulation: 5 ms after the pulse
-    dt = 1µs,             # Time step
     Lz = 200µm,           # Depth of the domain
     nz = 400,             # Number of cells in depth (0.5 µm each)
     T_initial = 36.0,     # Initial temperature [°C]
