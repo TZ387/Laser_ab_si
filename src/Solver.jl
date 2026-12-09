@@ -308,7 +308,7 @@ Lowest peak fluence [J/cm²] at which ablation starts before `t_end`, found by b
 `tol` [J/cm²]. Only the temporal shape of `laser` counts, not its level. For a `Laser` the result is
 the fluence of one pulse, otherwise the fluence delivered up to `t_end`. `t_end` defaults to the end
 of the last pulse or of the intensity vector, and must be given for an intensity function. `kwargs`
-go to `run_simulation`.
+go to `run_simulation`. Only a single beam is allowed, with its profile given by the keyword `beam`.
 """
 function ablation_threshold(m::Tissue, l; tol = 1e-4, dt, t_end = irradiation_end(l, dt), kwargs...)
     ablates(F) = run_simulation(m, with_fluence(l, F, dt, t_end); t_end, dt, stop_at_ablation = true,
@@ -323,6 +323,8 @@ function ablation_threshold(m::Tissue, l; tol = 1e-4, dt, t_end = irradiation_en
     end
     return (lo + hi) / 2
 end
+ablation_threshold(::Tissue, ::AbstractArray{<:Pair}; kwargs...) =
+    error("ablation_threshold takes a single beam; give its profile with the keyword beam")
 
 # The laser scaled to the fluence F [J/cm²]: of one pulse for a Laser, delivered up to t_end otherwise
 with_fluence(l::Laser, F, _, _) = Laser(F, l.duration, l.n_pulses, l.rep_rate, l.delay)
