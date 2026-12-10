@@ -1,5 +1,5 @@
-# Single Er:YAG pulses above the ablation threshold: depths of ablation and coagulation versus fluence, and a time-lapse
-# of one pulse
+# Single Er:YAG pulses above the ablation threshold: depths of ablation and coagulation versus fluence, and a 3D
+# time-lapse of one pulse
 using LaserAblation
 using GLMakie
 
@@ -34,9 +34,13 @@ vlines!(ax, F_th, color = :gray, linestyle = :dash)
 axislegend(ax, position = :lt)
 display(fig)
 
-# Time-lapse of one pulse: the crater deepens during the pulse, and the coagulated layer below it grows until the tissue cools
-res = run_simulation(tissue, Laser(fluence = 3.0, duration = τ);  # 3 J/cm²
+# Time-lapse of one pulse with a Gaussian beam, in 3D: the crater deepens and widens during the pulse, and the coagulated
+# layer below it grows until the tissue cools
+w = 200µm                                                 # Beam radius (1/e²)
+res = run_simulation(tissue, Laser(fluence = 3.0, duration = τ);  # 3 J/cm² on the beam axis
+                     beam = gaussian(w),
                      t_end = τ + 1ms,                     # 1 ms after the pulse, when the coagulation is almost complete
-                     dt, Lz = 150µm, nz = 300,            # a shallower domain, so that the heated layer fills the plot
+                     dt, Lx = 600µm, Ly = 600µm, Lz = 100µm,  # a shallower domain, so that the heated layer fills the plot
+                     nx = 40, ny = 40, nz = 200,          # 15 µm cells across, 0.5 µm in depth
                      frames = 100, use_gpu)
 display(GLMakie.Screen(), plot_timelapse(res))  # in a new window; plot_timelapse(res; file = "ablation.mp4") also saves a video

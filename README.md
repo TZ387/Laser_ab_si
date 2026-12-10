@@ -71,7 +71,7 @@ The scripts in [Examples/](Examples) are meant to be run and modified. Each one 
 | [5](Examples/Example5_beam_profile.jl) | A beam of finite size, in 3D |
 | [6](Examples/Example6_microbeams.jl) | A pulse split into an array of microbeams (fractional treatment), in 3D |
 | [7](Examples/Example7_scanned_spots.jl) | Spots fired one after another, as by a scanner, and spots fired together, in 3D |
-| [8](Examples/Example8_ablation.jl) | Pulses above the ablation threshold: ablation and coagulation depths versus fluence, and a time-lapse of one pulse |
+| [8](Examples/Example8_ablation.jl) | Pulses above the ablation threshold: ablation and coagulation depths versus fluence, and a time-lapse of one pulse, in 3D |
 
 ## Using the package
 
@@ -276,8 +276,8 @@ Such a function should not start from the paper's 3000 cm⁻¹, which already in
   - maps of the delivered fluence and of the ablation and coagulation depths;
   - the ablated and coagulated volumes.
 - `plot_timelapse(res)` replays the simulation, with a play button and a time slider. It needs time-lapse frames: run the simulation with e.g. `frames = 100`.
-  - In 3D it shows the temperature in the same cross-sections, with the zones that are boiling, coagulated and ablated at each moment. Ablated tissue is left out.
-  - In 1D it shows the temperature along the beam axis, with the ablated layer and the coagulated layer below it (Example 8).
+  - In 3D it shows the temperature in the same cross-sections, with the zones that are boiling, coagulated and ablated at each moment. Ablated tissue is left out, so the crater can be seen to grow (Example 8).
+  - In 1D it shows the temperature along the beam axis, with the ablated layer and the coagulated layer below it.
   - `plot_timelapse(res; file = "timelapse.mp4")` also saves it as a video.
   - Each frame stores the whole temperature field, 4 bytes per cell (2.3 MB in Example 5), so large grids need fewer frames.
   - With `live = true`, `run_simulation` shows the time-lapse while it runs.
