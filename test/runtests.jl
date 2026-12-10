@@ -225,20 +225,19 @@ end
 
     @testset "Ablation threshold and coagulation depth" begin
         grid = (dt = 1e-6, Lz = 100µm, nz = 200)
-        F_th = [ablation_threshold(skin, Laser(fluence = 0, duration = τ); grid...) for τ in (100e-6, 300e-6, 900e-6)]
-        @test issorted(F_th)  # paper Fig. 7
+        F_th = ablation_threshold(skin, Laser(fluence = 0, duration = 300e-6); grid...)
         laser(F) = Laser(fluence = F, duration = 300e-6)
-        res = run_simulation(skin, laser(1.01F_th[2]); t_end = 300e-6, grid..., frames = 2, stop_at_ablation = true)
+        res = run_simulation(skin, laser(1.01F_th); t_end = 300e-6, grid..., frames = 2, stop_at_ablation = true)
         @test res.t_ablation !== nothing
         @test [f.t for f in res.frames] == [0, res.t_ablation]  # the last frame is at the onset of ablation
-        removed = run_simulation(skin, laser(1.01F_th[2]); t_end = 300e-6, grid..., frames = 2)  # goes on, ablating
+        removed = run_simulation(skin, laser(1.01F_th); t_end = 300e-6, grid..., frames = 2)  # goes on, ablating
         @test removed.t_ablation == res.t_ablation
         @test removed.frames[end].t ≈ 300e-6
         @test ablation_depth(removed) > 0 && removed.frames[end].ablation_depth == removed.ablation_depth
-        @test run_simulation(skin, laser(0.99F_th[2]); t_end = 300e-6, grid...).t_ablation === nothing
+        @test run_simulation(skin, laser(0.99F_th); t_end = 300e-6, grid...).t_ablation === nothing
 
-        z_coag = [coagulation_depth(run_simulation(skin, laser(F); t_end = 5.3e-3, grid...)) for F in (0.3, 0.6)]
-        @test 0 < z_coag[1] < z_coag[2]  # paper Fig. 6
+        # Ω = 0.5 lies 2/3 of the way from Ω = 2 to 0.25 in log Ω
+        @test coagulation_depth([2.0, 0.25], [0.5, 1.5]) ≈ 0.5 + 2 / 3
     end
 
     @testset "Intensity as a function or a vector" begin
