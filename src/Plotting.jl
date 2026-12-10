@@ -23,13 +23,13 @@ function cell_label(centres, values, label)
 end
 
 # Three orthogonal slices through `values`, an array or an observable, on the cell centres x, y, z [µm], with sliders
-# at controls to move them and a switch that shows the value under the mouse in the whole figure. Returns the axis
-# and the slice indices, as observables.
+# at controls to move them, a switch that shows the value under the mouse in the whole figure and one for a log colour
+# scale. Returns the axis and the slice indices, as observables.
 function slices!(pos, controls, x, y, z, values; colorrange, label)
     ax = Axis3(pos[1, 1], xlabel = "x (µm)", ylabel = "y (µm)", zlabel = "Depth (µm)", zreversed = true,
                protrusions = (70, 30, 30, 30))  # room for the depth label
     plt = volumeslices!(ax, x, y, z, values; colorrange, inspector_label = cell_label((x, y, z), values, label))
-    Colorbar(pos[1, 2]; limits = colorrange, label)
+    Colorbar(pos[1, 2], plt; label)
     format(c) = i -> "$(round(c[i], digits = 1)) µm"
     sliders = SliderGrid(controls[1, 1],
                          (label = "x", range = eachindex(x), format = format(x), startvalue = nearest(x, 0)),
@@ -42,6 +42,18 @@ function slices!(pos, controls, x, y, z, values; colorrange, label)
     Label(controls[1, 3], "Value under mouse")
     # The data inspector is created only when first needed, as it takes about 10 s to compile
     on(c -> (c ? Makie.enable! : Makie.disable!)(DataInspector(ax)), show_values.active)
+    log_scale = Toggle(controls[1, 4])
+    Label(controls[1, 5], "Log scale")
+    on(log_scale.active) do l
+        if l  # the range first, as the colour bar cannot tick a log scale from zero
+            low = colorrange[1] > 0 ? colorrange[1] : minimum(filter(>(0), to_value(values)))
+            plt.colorrange = (low, colorrange[2])
+            plt.colorscale = log10
+        else
+            plt.colorscale = identity
+            plt.colorrange = colorrange
+        end
+    end
     return ax, [slider.value for slider in sliders]
 end
 
@@ -74,7 +86,7 @@ Temperature at the probes over time, and the temperature and thermal damage prof
 extent of the domain also the peak temperature in three slices that sliders move, with the boiled, coagulated and
 ablated zones, maps of the delivered fluence and the ablation and coagulation depths, and the ablated and coagulated
 volumes. With "Value under mouse" switched on, the mouse over a slice or map shows the position and value of the cell
-under it.
+under it. "Log scale" colours the slices on a log scale.
 """
 function plot_results(res::SimulationResult)
     lateral = length(res.x) > 1 && length(res.y) > 1
@@ -236,9 +248,10 @@ end
     plot_slices(res, data = res.T_peak; label = "Peak temperature (°C)")
 
 Three orthogonal slices through a field of `res` given by `data`, such as `res.T_peak`, `res.T`,
-`res.T_snapshot[:, :, :, k]` or the fractional damage `1 .- exp.(-res.Omega)`, with sliders to move them. The depth is
-stretched relative to x and y. With "Value under mouse" switched on, the mouse over a slice shows the position and
-value of the cell under it.
+`res.T_snapshot[:, :, :, k]`, the damage integral `res.Omega` or the fractional damage `1 .- exp.(-res.Omega)`, with
+sliders to move them. The depth is stretched relative to x and y. With "Value under mouse" switched on, the mouse over
+a slice shows the position and value of the cell under it. "Log scale" colours the slices on a log scale, which suits
+fields that span many orders of magnitude, such as `res.Omega`.
 """
 function plot_slices(res::SimulationResult, data = res.T_peak; label = "Peak temperature (°C)")
     fig = Figure(size = (900, 850))
