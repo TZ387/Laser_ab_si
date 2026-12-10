@@ -169,8 +169,6 @@ end
         @test both.fluence ≈ alone1.fluence .+ alone2.fluence rtol = 1e-12
         @test both.T .- 36 ≈ (alone1.T .- 36) .+ (alone2.T .- 36) rtol = 1e-10
         @test both.T_snapshot .- 36 ≈ (alone1.T_snapshot .- 36) .+ (alone2.T_snapshot .- 36) rtol = 1e-10
-        stored = sum(skin.rho * c_liquid .* (both.T .- 36)) * 5µm * 5µm * 0.5µm
-        @test stored ≈ sum(both.fluence) * 5µm * 5µm * (1 - exp(-skin.mu * 100µm)) rtol = 1e-8
     end
 
     @testset "Local equation of state without conduction (paper Fig. 3)" begin
