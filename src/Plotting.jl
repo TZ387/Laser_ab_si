@@ -187,6 +187,7 @@ function timelapse_figure(m::Tissue, x, y, z, probes, t_end, colorrange)
         axislegend(ax)
     end
     Label(fig[0, :], title, fontsize = 18, tellwidth = false)
+    trim!(fig.layout)  # the empty row without probes would take space
 
     show! = function (f, t, T_probe)
         T[] = f.T
