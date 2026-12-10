@@ -235,7 +235,7 @@ function run_simulation(m::Tissue, l, ::Type{A}; t_end, dt = nothing, Lz, nz, Lx
     μ_table = A(m.mu isa Real ? [m.mu] : Float64.(m.mu.(Ts .- T_K)))  # Float64 also when it returns integers
     m_step = Tissue((f == :mu ? 0.0 : getfield(m, f) for f in fieldnames(Tissue))...)
     Ea_R = m.Ea / R_gas
-    probes = [p isa Real ? (0.0, 0.0, float(p)) : float.(Tuple(p)) for p in probes]
+    probes = NTuple{3, Float64}[p isa Real ? (0.0, 0.0, p) : Tuple(p) for p in probes]
     L = LinearIndices((length(ix), length(iy), nz))  # trilinear interpolation between the 8 surrounding cell centres
     stencils = [(interpolation(x[ix], hx ? abs(p[1]) : p[1]), interpolation(y[iy], hy ? abs(p[2]) : p[2]),
                  interpolation(z, p[3])) for p in probes]
