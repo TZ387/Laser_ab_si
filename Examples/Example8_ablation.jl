@@ -32,7 +32,7 @@ scatterlines!(ax, fluences, z_coag ./ µm, label = "Coagulated, from the surface
 scatterlines!(ax, fluences, (z_coag .- z_abl) ./ µm, label = "Coagulated, left below the crater")
 vlines!(ax, F_th, color = :gray, linestyle = :dash)
 axislegend(ax, position = :lt)
-display(fig)
+display(GLMakie.Screen(), fig)
 
 # Time-lapse of one pulse with a Gaussian beam, in 3D: the crater deepens and widens during the pulse, and the coagulated
 # layer below it grows until the tissue cools

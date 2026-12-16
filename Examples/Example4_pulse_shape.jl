@@ -30,5 +30,5 @@ res.t_ablation === nothing || println("Ablation starts at ", round(res.t_ablatio
 F_th = ablation_threshold(tissue, laser; t_end = τ, dt, Lz, nz)
 println("Ablation threshold:       ", round(F_th, digits = 3), " J/cm²")
 
-display(plot_results(res))
+display(GLMakie.Screen(), plot_results(res))
 # save_simulation("Example4.h5", res)   # store the results in an HDF5 file

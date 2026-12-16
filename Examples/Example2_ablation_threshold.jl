@@ -26,4 +26,4 @@ scatterlines!(Axis(fig[1, 1], xlabel = "Pulse duration (µs)", ylabel = "Ablatio
               durations ./ µs, F_th)
 scatterlines!(Axis(fig[1, 2], xlabel = "Pulse duration (µs)", ylabel = "Coagulation depth at threshold (µm)"),
               durations ./ µs, z_coag ./ µm)
-display(fig)
+display(GLMakie.Screen(), fig)

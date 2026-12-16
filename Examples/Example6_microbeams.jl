@@ -35,6 +35,6 @@ println("Coagulation depth:        ", round(coagulation_depth(res) / µm, digits
         round(coagulation_depth(res; x = pitch / 2) / µm, digits = 1), " µm between two")
 res.t_ablation === nothing || println("Ablation starts at ", round(res.t_ablation / µs, digits = 1), " µs")
 
-display(plot_results(res))
+display(GLMakie.Screen(), plot_results(res))
 display(GLMakie.Screen(), plot_timelapse(res))  # in a new window; plot_timelapse(res; file = "timelapse.mp4") also saves a video
 # save_simulation("Example6.h5", res)   # store the results in an HDF5 file
