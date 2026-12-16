@@ -51,10 +51,10 @@ const Frame = @NamedTuple{t::Float64, I0::Float64, T::Array{Float32, 3}, coagula
     SimulationResult
 
 Result of `run_simulation`: the temperatures [°C] at the probes over time (`t`, `T_probe`), at the snapshots
-(`t_snapshot`, `T_snapshot`), at the end (`T`) and their peak (`T_peak`), the damage integral `Omega`, the `fluence`
-delivered to each column and its `ablation_depth`, the onset of ablation `t_ablation`, the time-lapse `frames` and the
-time step `dt`. Arrays over the box are indexed `[x, y, z]`, with the cell centres in `x`, `y` and `z` [cm], and
-ablated tissue is NaN in the temperatures. The README describes each field.
+(`t_snapshot`, `T_snapshot`), at the end (`T`) and their peak (`T_peak`), the damage integral `Omega`, the absorbed
+energy `Q`, the `fluence` delivered to each column and its `ablation_depth`, the onset of ablation `t_ablation`, the
+time-lapse `frames` and the time step `dt`. Arrays over the box are indexed `[x, y, z]`, with the cell centres in `x`,
+`y` and `z` [cm], and ablated tissue is NaN in the temperatures. The README describes each field.
 """
 struct SimulationResult
     tissue         :: Tissue
@@ -72,6 +72,7 @@ struct SimulationResult
     T_peak         :: Array{Float64, 3}           # Peak temperature of each cell [°C], also of ablated cells
     T              :: Array{Float64, 3}           # Final temperature [°C], NaN where the tissue has been ablated
     Omega          :: Array{Float64, 3}           # Arrhenius damage integral, eq. (10), at the end; ablated cells keep theirs
+    Q              :: Array{Float64, 3}           # Energy absorbed by each cell [J/cm³]; ablated cells keep theirs
     ablation_depth :: Matrix{Float64}             # Depth of the tissue ablated from each column [cm]
     t_ablation     :: Union{Float64, Nothing}     # Onset of ablation (p ≥ σc)
 end
@@ -83,9 +84,16 @@ Base.@propagate_inbounds neighbour(T, Ti, i, j, k, ::Val{true}) = (Tn = T[i, j, 
 
 # Light absorbed per unit fluence and length [1/cm] by cell (i, j, k), which is layer ℓ below the surface: from the
 # fraction of the light that passes the bottom of each cell, or, for a constant absorption coefficient, given per layer
+# (ℓ ≤ 0 is an ablated cell, which absorbs nothing)
 Base.@propagate_inbounds absorbed(passed::AbstractArray{<:Any, 3}, dz, i, j, k, _) =
     ((k > 1 ? passed[i, j, k - 1] : 1.0) - passed[i, j, k]) / dz
-Base.@propagate_inbounds absorbed(per_layer::AbstractVector, _, _, _, _, ℓ) = per_layer[max(ℓ, 1)]
+Base.@propagate_inbounds absorbed(per_layer::AbstractVector, _, _, _, _, ℓ) = ℓ > 0 ? per_layer[ℓ] : 0.0
+
+# Energy absorbed by cell I in a step [J/cm³], the first term of ΔQ in stepped_temperature
+Base.@propagate_inbounds function absorbed_energy(I, (_, F, s, light, dz, _...))
+    i, j, k = Tuple(I)
+    return F[i, j] * absorbed(light, dz, i, j, k, k - s[i, j, 1])
+end
 
 # Temperature of cell I after one explicit time step, eq. (8), with the fluence F[i, j] entering column (i, j) below
 # its s[i, j, 1] ablated cells. Ghost cells equal to the cell insulate the sides, the surface apart from the air, and
@@ -250,6 +258,7 @@ function run_simulation(m::Tissue, l, ::Type{A}; t_end, dt = nothing, Lz, nz, Lx
     T_new = similar(T)
     T_peak = copy(T)
     Omega = zero(T)
+    Q = zero(T)  # energy absorbed by each cell [J/cm³]
     P = A(profiles[ix, iy, :])
     F = A(zeros(length(ix), length(iy)))  # fluence delivered to each column in a step [J/cm²]
     F_beam = zeros(length(beams))         # and by each beam, at its peak
@@ -304,6 +313,7 @@ function run_simulation(m::Tissue, l, ::Type{A}; t_end, dt = nothing, Lz, nz, Lx
 
         m.mu isa Real || transmission!(light, τ, T, μ_table, first(Ts), step(Ts), dz)
         F_total .+= F_beam
+        all(iszero, F_beam) || (Q .+= absorbed_energy.(CartesianIndices(Q), Ref(step_args)))
         T_new .= stepped_temperature.(Ref(T), CartesianIndices(T), Ref(step_args), Val(any_ablated))
         T, T_new = T_new, T
         # Ablated cells keep their damage and peak temperature. map! is faster than a broadcast on the CPU, most in 1D.
@@ -313,8 +323,8 @@ function run_simulation(m::Tissue, l, ::Type{A}; t_end, dt = nothing, Lz, nz, Lx
 
     return SimulationResult(m, x, y, z, sum(F_total[b] .* profiles[:, :, b] for b in eachindex(beams)), dt, t_rec,
                             probes, T_probe(), t_snap, mirror(reshape(T_snap, size(T)..., length(t_snap))), frame_list,
-                            mirror(Array(T_peak) .- T_K), mirror(Array(T) .- T_K), mirror(Array(Omega)), ablated(),
-                            t_ablation)
+                            mirror(Array(T_peak) .- T_K), mirror(Array(T) .- T_K), mirror(Array(Omega)),
+                            mirror(Array(Q)), ablated(), t_ablation)
 end
 
 """

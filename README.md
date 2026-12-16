@@ -182,13 +182,14 @@ The simulated tissue is a box, `Lx` × `Ly` wide and `Lz` deep, divided into `nx
 | `res.T` | Final temperature [°C] |
 | `res.T_peak` | Highest temperature that each cell reached [°C] |
 | `res.Omega` | Thermal damage Ω at the end; tissue with Ω ≥ 0.5 counts as coagulated |
+| `res.Q` | Energy absorbed by each cell from the laser [J/cm³], summed over the run |
 | `res.ablation_depth` | Depth of the tissue ablated from each column [cm] |
 | `res.t_ablation` | Time at which ablation started [s], or `nothing` |
 | `res.fluence` | Fluence delivered to each column [J/cm²] |
 | `res.frames` | Time-lapse frames, for `plot_timelapse` |
 | `res.dt` | Time step [s] |
 
-Ablated tissue is `NaN` in `res.T`, `res.T_snapshot` and the probes, while `res.T_peak` and `res.Omega` keep the values it reached before it was ablated.
+Ablated tissue is `NaN` in `res.T`, `res.T_snapshot` and the probes, while `res.T_peak`, `res.Omega` and `res.Q` keep the values it reached before it was ablated.
 
 Functions for working with results:
 
@@ -281,7 +282,7 @@ Such a function should not start from the paper's 3000 cm⁻¹, which already in
   - `plot_timelapse(res; file = "timelapse.mp4")` also saves it as a video.
   - Each frame stores the whole temperature field, 4 bytes per cell (2.3 MB in Example 5), so large grids need fewer frames.
   - With `live = true`, `run_simulation` shows the time-lapse while it runs.
-- `plot_slices(res, data)` shows the same kind of cross-sections of any 3D field: by default the peak temperature, or e.g. the fractional damage with `plot_slices(res, 1 .- exp.(-res.Omega); label = "Damage")`.
+- `plot_slices(res, data)` shows the same kind of cross-sections of any 3D field: by default the peak temperature, or e.g. the fractional damage with `plot_slices(res, 1 .- exp.(-res.Omega); label = "Damage")`, or where the light was absorbed with `plot_slices(res, res.Q; label = "Absorbed energy (J/cm³)")`.
 - Switch on "Value under mouse" beside the sliders, then point at a cell with the mouse, in a cross-section or a map, to see its position and value, as in `x = 12.5 µm, y = -37.5 µm, Depth = 140 µm, Peak temperature (°C) = 85.23`. Switching it on the first time in a Julia session takes about 10 s.
 - Switch on "Log scale" to colour the cross-sections on a logarithmic scale. It shows fields that span many orders of magnitude, such as the damage integral in `plot_slices(res, res.Omega; label = "Ω")`. If the field has zeros, the scale starts at its smallest positive value.
 
@@ -487,7 +488,7 @@ Compared with the constant 3000 cm⁻¹, this $\mu(T)$:
 
 As in MCmatlab, the tissue is a box of `Lx` × `Ly` × `Lz`, with $x$ from $-L_x/2$ to $L_x/2$, $y$ from $-L_y/2$ to $L_y/2$, and the depth $z$ from 0 to $L_z$. It is divided into `nx` × `ny` × `nz` cells of size $\Delta x = L_x/n_x$, $\Delta y = L_y/n_y$ and $\Delta z = L_z/n_z$. Layer $\ell$ spans $(\ell - 1)\Delta z \le z \le \ell\Delta z$, with its centre at $z_\ell = (\ell - \tfrac{1}{2})\Delta z$. The lateral cells are arranged in the same way, symmetrically about $x = y = 0$. With a single cell across, there is no conduction in that direction. The default, `nx = ny = 1` with `Lx = Ly = 0`, is a single column on the beam axis: the 1D model.
 
-Each cell $(i, j, \ell)$ holds one temperature, the average temperature of the cell, and its own damage integral $\Omega$, which starts at 0. Time advances in steps of $\Delta t$.
+Each cell $(i, j, \ell)$ holds one temperature, the average temperature of the cell, and its own damage integral $\Omega$ and absorbed energy $Q$, which start at 0. Time advances in steps of $\Delta t$.
 
 #### Heat added to a cell in one time step
 
@@ -543,7 +544,7 @@ The simulation starts with every cell at `T_initial`, and repeats the following 
    - With `frames` > 0, a time-lapse frame at that many equally spaced times from 0 to `t_end`, and at the onset of ablation when the simulation stops there. A frame holds the whole temperature field, in single precision, and the coagulation and ablation depths of each column.
 
    The simulation stops here when $t$ = `t_end`.
-3. **Heat input.** With $\mu(T)$, compute the optical depths $\tau_\ell$ from the current temperatures. Then compute $\Delta Q$ for every remaining cell, with the [boundary conditions](#boundaries) at the edges of the box and towards ablated cells.
+3. **Heat input.** With $\mu(T)$, compute the optical depths $\tau_\ell$ from the current temperatures. Then compute $\Delta Q$ for every remaining cell, with the [boundary conditions](#boundaries) at the edges of the box and towards ablated cells, and add $\Delta Q^{\rm abs}$ to the absorbed energy $Q$ of each cell.
 4. **Temperature update** of every cell, as above.
 5. **Damage and peak temperature.** With the new temperatures, add $A\, e^{-E_a/(R T)}\,\Delta t$ to $\Omega$, and update the peak temperature of each remaining cell.
 
@@ -553,7 +554,7 @@ A cell that reaches $T_{ab}$ is ablated, together with all cells above it in its
 
 - They do not absorb light, so $\tau_\ell$ sums only over the remaining cells. For a constant $\mu$, cell $\ell$ of a column whose top $s$ cells are ablated thus absorbs $F_{\rm step}\, f_{ij}\, a_{\ell - s}$. The air cools cell $s + 1$.
 - The face of a remaining cell towards an ablated one is insulated.
-- They are NaN in the temperature fields, and so is a probe interpolated from an ablated cell. They keep the peak temperature and the damage $\Omega$ they reached, as they were coagulated before they were ablated.
+- They are NaN in the temperature fields, and so is a probe interpolated from an ablated cell. They keep the peak temperature and the damage $\Omega$ they reached, as they were coagulated before they were ablated, and the energy $Q$ they absorbed.
 
 Cells are ablated whole, so the crater depth is a multiple of $\Delta z$. Each cell has one temperature, so $\Delta z$ must also resolve the absorption depth $1/\mu$. Otherwise the surface reaches $T_{ab}$ only far above the real threshold: a cell of 0.1 mm needs more than 9 J/cm².
 

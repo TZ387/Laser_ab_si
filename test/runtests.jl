@@ -130,6 +130,7 @@ end
         @test whole.ablation_depth == symmetric.ablation_depth
         @test whole.T ≈ symmetric.T rtol = 1e-8 nans = true
         @test whole.Omega ≈ symmetric.Omega rtol = 1e-6
+        @test whole.Q ≈ symmetric.Q rtol = 1e-6
         @test whole.T_probe ≈ symmetric.T_probe rtol = 1e-8 nans = true
     end
 
@@ -153,6 +154,22 @@ end
         stored = sum(skin.rho * c_liquid .* (res.T .- 36)) * dx^2 * dz
         @test stored ≈ F * π * w^2 / 2 * erf(sqrt(2) * X / w)^2 * (1 - exp(-skin.mu * 100µm)) rtol = 1e-8
         @test stored ≈ sum(res.fluence) * dx^2 * (1 - exp(-skin.mu * 100µm)) rtol = 1e-8  # the delivered fluence
+    end
+
+    @testset "Absorbed energy" begin
+        # Through boiling and ablation, each column absorbs the fluence delivered to it, as the box is deep enough that
+        # no light leaves it, and ablated cells keep what they absorbed. Below the boiling point, without conduction,
+        # a cell has absorbed the heat it stores.
+        kw = (beam = gaussian(20µm), Lx = 120µm, Ly = 120µm, nx = 24, ny = 24, t_end = 400e-6, dt = 1e-6, Lz = 100µm,
+              nz = 200)
+        for mu in (skin.mu, mu_skin)
+            res = run_simulation(Tissue(; mu), Laser(fluence = 1.5, duration = 300e-6); kw...)
+            @test ablation_depth(res) > 0
+            @test dropdims(sum(res.Q, dims = 3), dims = 3) * 0.5µm ≈ res.fluence rtol = 1e-9
+            res = run_simulation(Tissue(k = 0.0; mu), Laser(fluence = 0.01, duration = 300e-6); kw...)
+            @test maximum(res.T) < skin.T0
+            @test res.Q ≈ skin.rho * c_liquid .* (res.T .- 36) rtol = 1e-9
+        end
     end
 
     @testset "Several beams" begin
@@ -313,7 +330,7 @@ end
                 gpu, cpu = run_simulation(m, laser; kw..., use_gpu = true), run_simulation(m, laser; kw...)
                 @test gpu.t_ablation == cpu.t_ablation !== nothing
                 @test gpu.ablation_depth == cpu.ablation_depth
-                for f in (:fluence, :T_probe, :T_snapshot, :T_peak, :T, :Omega)
+                for f in (:fluence, :T_probe, :T_snapshot, :T_peak, :T, :Omega, :Q)
                     @test getfield(gpu, f) ≈ getfield(cpu, f) rtol = 1e-12 nans = true
                 end
                 for f in (:T, :coagulation_depth, :ablation_depth)  # T in single precision
