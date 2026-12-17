@@ -1,6 +1,7 @@
 using CUDA: CUDA, CuArray
 
 const R_gas = 8.314  # Molar gas constant [J/(mol·K)]
+const interrupted = Threads.Atomic{Bool}(false)  # set when the caller of a run on another thread is interrupted
 
 """
     Laser(; fluence, duration, n_pulses = 1, rep_rate = 0.0, delay = 0.0)
@@ -211,7 +212,18 @@ of an even number of cells is simulated, and the results are mirrored back.
 """
 function run_simulation(m::Tissue, l; use_gpu = false, kwargs...)
     use_gpu && !CUDA.functional() && error("use_gpu = true, but CUDA.jl found no usable NVIDIA GPU")
-    return run_simulation(m, l, use_gpu ? CuArray : Array; kwargs...)  # the array type as an argument keeps the loop type-stable
+    A = use_gpu ? CuArray : Array  # the array type as an argument keeps the loop type-stable
+    # On another thread, and called dynamically, so that neither the run nor its compilation for each new function of
+    # the user holds up this thread, which runs the GLMakie windows. The GPU and the live view stay on this one.
+    simulate() = Base.invokelatest(run_simulation, m, l, A; kwargs...)
+    interrupted[] = false
+    (use_gpu || get(kwargs, :live, false)) && return simulate()
+    try
+        return fetch(Threads.@spawn simulate())
+    catch e
+        e isa InterruptException && (interrupted[] = true)  # reaches only this thread, so the run is told to stop
+        throw(e isa TaskFailedException ? e.task.result : e)
+    end
 end
 
 function run_simulation(m::Tissue, l, ::Type{A}; t_end, dt = nothing, Lz, nz, Lx = 0.0, Ly = 0.0, nx = 1, ny = 1,
@@ -278,6 +290,7 @@ function run_simulation(m::Tissue, l, ::Type{A}; t_end, dt = nothing, Lz, nz, Lx
     any_ablated = false
     js = 1
     for n in 0:nsteps
+        interrupted[] && throw(InterruptException())
         t = n * dt
         map!(laser -> delivered_fluence(laser, n, dt), F_beam, lasers)  # a Float64 vector keeps the step type-stable
         F .= 0
