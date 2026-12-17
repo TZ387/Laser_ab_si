@@ -250,6 +250,9 @@ end
         @test removed.frames[end].t ≈ 300e-6
         @test ablation_depth(removed) > 0 && removed.frames[end].ablation_depth == removed.ablation_depth
         @test run_simulation(skin, laser(0.99F_th); t_end = 300e-6, grid...).t_ablation === nothing
+        # No fluence ablates with a pulse that starts after t_end
+        @test_throws ErrorException ablation_threshold(skin, Laser(fluence = 0, duration = 300e-6, delay = 1e-3);
+                                                       t_end = 500e-6, grid...)
 
         # Ω = 0.5 lies 2/3 of the way from Ω = 2 to 0.25 in log Ω
         @test coagulation_depth([2.0, 0.25], [0.5, 1.5]) ≈ 0.5 + 2 / 3

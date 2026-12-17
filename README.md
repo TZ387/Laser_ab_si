@@ -589,7 +589,7 @@ the 3D form of (13). This is roughly the time heat needs to diffuse across one c
 - **Ablation threshold** (`ablation_threshold`): the lowest peak fluence at which ablation starts, for a given shape of the intensity in time and a given beam profile.
   - For a `Laser`, it is the fluence of one pulse. An intensity function or vector keeps its shape and is scaled, and the threshold is the fluence it delivers up to `t_end`.
   - Each trial stops at the onset of ablation (`stop_at_ablation = true`) or at `t_end`. `t_end` defaults to the end of the last pulse or of the vector, and must be given for a function. Later times are not needed, because without a heat source the maximum temperature can only fall.
-  - Starting from 1 J/cm², the fluence is doubled until ablation occurs, and then bisected down to `tol` (default 10⁻⁴ J/cm²).
+  - Starting from 1 J/cm², the fluence is doubled until ablation occurs, and then bisected down to `tol` (default 10⁻⁴ J/cm²). If nothing up to 10⁶ J/cm² ablates, for example because the laser delivers no light before `t_end`, it stops with an error.
 
 ### Notes on the implementation
 
