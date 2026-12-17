@@ -114,6 +114,8 @@ end
         @test res.frames[3].T == Float32.(res.T_snapshot[:, :, :, 2])
         depth = [coagulation_depth(res.Omega[i, j, :], res.z) for i in eachindex(res.x), j in eachindex(res.y)]
         @test res.frames[3].coagulation_depth == depth
+        # The frames include t = 0 and t_end, so a single one is refused
+        @test_throws ErrorException run_simulation(skin, [F / dt]; t_end = 100e-6, dt, Lz = 30µm, nz = 120, frames = 1)
     end
 
     @testset "Symmetric beams" begin
