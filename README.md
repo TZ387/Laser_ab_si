@@ -156,7 +156,7 @@ For a function or a vector, the fluence is the integral of the intensity over ti
 | `stop_at_ablation` | `false` | Stop when ablation starts, as in the paper |
 | `probes` | none | Where to record the temperature over time: depths [cm] on the beam axis, or points `(x, y, z)` [cm] |
 | `record_every` | 1 | Interval, in time steps, at which the probes are recorded |
-| `snapshots` | none | Times [s] at which to save the whole temperature field |
+| `snapshots` | none | Times [s], up to `t_end`, at which to save the whole temperature field |
 | `frames` | 0 | Number of time-lapse frames, 0 or at least 2, for `plot_timelapse` (100 with `live = true`) |
 | `live` | `false` | Show the time-lapse while the simulation runs |
 | `use_gpu` | `false` | Run on an NVIDIA GPU |

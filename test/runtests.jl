@@ -61,6 +61,11 @@ end
                      analytic_rise(z, t - τ; I0 = F / τ, mu = skin.mu, k = skin.k, D) for z in res.z]
             @test maximum(abs.(res.T_snapshot[1, 1, :, j] .- exact)) < 2e-3 * (maximum(exact) - 36)
         end
+        # A snapshot after t_end is not recorded, with a warning
+        late = @test_logs (:warn, r"after t_end") run_simulation(skin, Laser(fluence = F, duration = τ);
+                                                                 t_end = 200e-6, dt = 1e-6, Lz = 100µm, nz = 200,
+                                                                 snapshots = [100e-6, 3e-4])
+        @test late.t_snapshot ≈ [100e-6]
     end
 
     @testset "Cooling by air" begin

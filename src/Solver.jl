@@ -199,7 +199,7 @@ Keywords, with lengths in cm, times in s and temperatures in °C:
 - `stop_at_ablation = false`: stop at the onset of ablation, as in the paper.
 - `probes = []`: where to record the temperature over time: depths on the beam axis, or points `(x, y, z)`.
 - `record_every = 1`: interval of the probe records, in time steps.
-- `snapshots = []`: times at which to record the whole temperature field.
+- `snapshots = []`: times, up to `t_end`, at which to record the whole temperature field.
 - `frames = 0`: number of time-lapse frames at equal intervals, 0 or at least 2, for `plot_timelapse`; 100 with
   `live = true`.
 - `live = false`: show the time-lapse during the run.
@@ -264,6 +264,7 @@ function run_simulation(m::Tissue, l, ::Type{A}; t_end, dt = nothing, Lz, nz, Lx
     probe_w = [sx[a][2] * sy[b][2] * sz[c][2] for a in 1:2, b in 1:2, c in 1:2, (sx, sy, sz) in stencils]
     snap_steps = sort(round.(Int, snapshots ./ dt))
     nsteps = round(Int, t_end / dt)
+    any(>(nsteps), snap_steps) && @warn "Snapshots after t_end are not recorded"
     frames == 1 && error("frames must be 0 or at least 2: the first is at t = 0, the last at t_end")
     frame_steps = round.(Int, range(0, nsteps, length = frames))
     show_frame = live ? live_timelapse(m, x, y, z, probes, t_end, T_initial) : nothing
