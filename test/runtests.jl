@@ -132,7 +132,8 @@ end
         symmetric = run_simulation(skin, laser; beam = gaussian(20µm), kw...)
         whole = run_simulation(skin, laser; beam = (x, y) -> (1 + 1e-9 * (x > 0)) * gaussian(20µm)(x, y), kw...)
         @test ablation_depth(symmetric) > 0
-        @test isequal(symmetric.T, reverse(symmetric.T, dims = 1)) && isequal(symmetric.T, reverse(symmetric.T, dims = 2))
+        @test isequal(symmetric.T, reverse(symmetric.T, dims = 1))
+        @test isequal(symmetric.T, reverse(symmetric.T, dims = 2))
         @test isequal(symmetric.T_probe[:, 1], symmetric.T_probe[:, 2])
         @test whole.ablation_depth == symmetric.ablation_depth
         @test whole.T ≈ symmetric.T rtol = 1e-8 nans = true
@@ -144,7 +145,8 @@ end
     @testset "Energy conservation of a pulse train" begin
         F, depth = 0.05, 200µm
         laser = Laser(fluence = F, duration = 300e-6, n_pulses = 3, rep_rate = 1e3)
-        res = run_simulation(skin, laser; t_end = 2.5e-3, dt = 0.7e-6, Lz = depth, nz = 400)  # dt does not divide the pulse
+        # dt does not divide the pulse
+        res = run_simulation(skin, laser; t_end = 2.5e-3, dt = 0.7e-6, Lz = depth, nz = 400)
         stored = sum(skin.rho * c_liquid .* (res.T .- 36)) * 0.5µm
         @test stored ≈ 3F * (1 - exp(-skin.mu * depth)) rtol = 1e-8
 
@@ -198,7 +200,8 @@ end
     @testset "Local equation of state without conduction (paper Fig. 3)" begin
         # The energy density absorbed at the surface up to the onset of ablation equals ∫ ρ c_eff dT
         m, I0, dz = Tissue(k = 0.0), 1e3, 0.5µm
-        res = run_simulation(m, Laser(fluence = I0 * 1e-3, duration = 1e-3); t_end = 1e-3, dt = 0.05e-6, Lz = 5µm, nz = 10)
+        res = run_simulation(m, Laser(fluence = I0 * 1e-3, duration = 1e-3); t_end = 1e-3, dt = 0.05e-6, Lz = 5µm,
+                             nz = 10)
         absorbed = I0 * (1 - exp(-m.mu * dz)) / dz * res.t_ablation
         Ts = range(36 + T_K, ablation_temperature(m) + T_K, length = 1_000_001)
         @test absorbed ≈ sum(m.rho * effective_heat_capacity(m, T) for T in Ts) * step(Ts) rtol = 1e-3
@@ -317,7 +320,8 @@ end
                 file = joinpath(dir, "result.h5")
                 save_simulation(file, res; laser, dt = kw.dt, note = "test", durations = (1:3) .* 1e-4)
                 loaded, data = load_simulation(file)
-                @test all(isequal(getfield(loaded, f), getfield(res, f)) for f in fieldnames(SimulationResult) if f != :tissue)
+                @test all(isequal(getfield(loaded, f), getfield(res, f))
+                          for f in fieldnames(SimulationResult) if f != :tissue)
                 @test all(getfield(loaded.tissue, f) == getfield(res.tissue, f) for f in fieldnames(Tissue) if f != :mu)
                 μ, μ_saved = loaded.tissue.mu, res.tissue.mu
                 @test μ isa Real ? μ == μ_saved :

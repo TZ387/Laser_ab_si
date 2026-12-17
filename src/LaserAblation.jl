@@ -25,7 +25,8 @@ using PrecompileTools: @compile_workload
 # GLMakie window responds
 @compile_workload begin
     res = run_simulation(Tissue(), Laser(fluence = 1.0, duration = 20µs); beam = gaussian(20µm), Lx = 80µm, Ly = 80µm,
-                         nx = 4, ny = 4, Lz = 20µm, nz = 20, t_end = 30µs, probes = [0.0], snapshots = [10µs], frames = 2)
+                         nx = 4, ny = 4, Lz = 20µm, nz = 20, t_end = 30µs, probes = [0.0], snapshots = [10µs],
+                         frames = 2)
     for fig in (plot_results(res), plot_timelapse(res), plot_slices(res))
         try
             Makie.colorbuffer(fig)  # draws it, which needs OpenGL

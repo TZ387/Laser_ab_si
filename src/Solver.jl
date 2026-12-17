@@ -29,7 +29,8 @@ irradiation_end(l::Laser, _) = pulse_start(l, l.n_pulses - 1) + l.duration
 irradiation_end(I::AbstractVector, dt) = length(I) * dt
 irradiation_end(_, _) = error("an intensity function needs t_end")
 
-# Fluence [J/cm²] delivered in time step n, from n dt to (n + 1)dt, by a Laser, an intensity vector or an intensity function
+# Fluence [J/cm²] delivered in time step n, from n dt to (n + 1)dt, by a Laser, an intensity vector or an intensity
+# function
 delivered_fluence(I::AbstractVector, n, dt) = get(I, n + 1, 0.0) * dt  # zero after the end of the vector
 delivered_fluence(I, n, dt) = I((n + 0.5) * dt) * dt                    # midpoint rule
 function delivered_fluence(l::Laser, n, dt)
@@ -68,11 +69,11 @@ struct SimulationResult
     probes         :: Vector{NTuple{3, Float64}}  # Probe positions (x, y, z) [cm]
     T_probe        :: Matrix{Float64}             # Temperature at the probes [°C], (length(t), length(probes))
     t_snapshot     :: Vector{Float64}             # Times of the snapshots [s]
-    T_snapshot     :: Array{Float64, 4}           # Temperature fields [°C], (length(x), length(y), length(z), length(t_snapshot))
+    T_snapshot     :: Array{Float64, 4}           # Temperature fields [°C], (x, y, z, snapshot)
     frames         :: Vector{Frame}               # Time-lapse frames, equally spaced in time, and at a stop_at_ablation
     T_peak         :: Array{Float64, 3}           # Peak temperature of each cell [°C], also of ablated cells
     T              :: Array{Float64, 3}           # Final temperature [°C], NaN where the tissue has been ablated
-    Omega          :: Array{Float64, 3}           # Arrhenius damage integral, eq. (10), at the end; ablated cells keep theirs
+    Omega          :: Array{Float64, 3}           # Damage integral, eq. (10), at the end; ablated cells keep theirs
     Q              :: Array{Float64, 3}           # Energy absorbed by each cell [J/cm³]; ablated cells keep theirs
     ablation_depth :: Matrix{Float64}             # Depth of the tissue ablated from each column [cm]
     t_ablation     :: Union{Float64, Nothing}     # Onset of ablation (p ≥ σc)

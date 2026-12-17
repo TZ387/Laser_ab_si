@@ -1,7 +1,8 @@
 using GLMakie
 
 # Boiling point and ablation temperature, drawn only where they fall within the range of the data
-reference_lines!(ax, m) = hlines!(ax, [m.T0, ablation_temperature(m)], color = :gray, linestyle = :dot, yautolimits = false)
+reference_lines!(ax, m) = hlines!(ax, [m.T0, ablation_temperature(m)], color = :gray, linestyle = :dot,
+                                  yautolimits = false)
 
 # Numbered probe markers, at the coordinates dims of the probes, e.g. (1, 2) for a map over the surface
 function probe_markers!(ax, probes, dims)
@@ -101,7 +102,8 @@ function plot_results(res::SimulationResult)
     reference_lines!(ax, res.tissue)
     isempty(res.probes) || axislegend(ax)
 
-    ax = Axis(fig[1, 2], xlabel = "Depth (µm)", ylabel = "Temperature (°C)", title = "Temperature profiles on the beam axis")
+    ax = Axis(fig[1, 2], xlabel = "Depth (µm)", ylabel = "Temperature (°C)",
+              title = "Temperature profiles on the beam axis")
     for (s, t) in enumerate(res.t_snapshot)
         lines!(ax, z, res.T_snapshot[i, j, :, s], label = "$(round(t * 1e3, digits = 3)) ms")
     end
@@ -216,7 +218,8 @@ end
 
 Replay of the time-lapse frames of `res`, recorded with `frames` in `run_simulation`: the temperature in three slices
 that sliders move, with the boiling, coagulated and ablated zones, or for a single column its profile, with the ablated
-and coagulated layers, and the probe temperatures, with a time slider and a play button. With a `file` name such as `"timelapse.mp4"`, the replay is also saved as a video.
+and coagulated layers, and the probe temperatures, with a time slider and a play button. With a `file` name such as
+`"timelapse.mp4"`, the replay is also saved as a video.
 """
 function plot_timelapse(res::SimulationResult; file = nothing, framerate = 20)
     isempty(res.frames) && error("the result has no time-lapse frames; run the simulation with frames > 0")
