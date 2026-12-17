@@ -50,7 +50,8 @@ end
 
 Read a file saved by `save_simulation`: the result `res`, which works in the plots and functions like the one saved,
 and the keywords given to `save_simulation` as a named tuple `data`, with a `Laser` as a named tuple. An absorption
-coefficient that depends on the temperature is interpolated linearly in its table in the file.
+coefficient that depends on the temperature is interpolated linearly in its table in the file. A file saved before the
+absorbed energy `Q` was recorded gives it as NaN.
 """
 function load_simulation(file)
     r = h5open(loaded, file)
@@ -61,7 +62,7 @@ function load_simulation(file)
     frames = F === nothing ? Frame[] : [Frame((F.t[k], F.I0[k], F.T[:, :, :, k], F.coagulation_depth[:, :, k],
                                                F.ablation_depth[:, :, k])) for k in eachindex(F.t)]
     fields = merge(r, (tissue = Tissue(; r.tissue..., mu), probes = [(P[1, k], P[2, k], P[3, k]) for k in axes(P, 2)],
-                       frames, t_ablation = get(r, :t_ablation, nothing)))
+                       frames, t_ablation = get(r, :t_ablation, nothing), Q = get(r, :Q, fill(NaN, size(r.T)))))
     return SimulationResult((fields[f] for f in fieldnames(SimulationResult))...), get(r, :data, (;))
 end
 

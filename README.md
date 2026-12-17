@@ -306,6 +306,7 @@ The file holds the fields of `res` ([Results](#results)) under the same names, w
 | `probes` | Positions of the probes, one column (x, y, z) per probe |
 | `frames/` | The time-lapse frames, as one array per quantity (`t`, `I0`, `T`, `coagulation_depth`, `ablation_depth`) with the frame as the last index; left out when there are no frames |
 | `t_ablation` | Left out when nothing was ablated |
+| `Q` | Missing from files saved before the absorbed energy was recorded; `load_simulation` then gives it as NaN |
 | `tissue/` | The tissue properties. An absorption coefficient that changes with temperature is stored as a table at every 1 °C from 0 °C to the ablation temperature, with the temperatures in the first row and μ in the second; `load_simulation` interpolates in it |
 | `data/` | The values given as keywords; a `Laser` or a `Tissue` comes back as a named tuple |
 

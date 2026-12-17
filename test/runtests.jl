@@ -314,6 +314,9 @@ end
                       μ.(0:265) == μ_saved.(0:265) && μ(100.5) ≈ (μ_saved(100) + μ_saved(101)) / 2
                 @test all(data.laser[f] == getfield(laser, f) for f in fieldnames(Laser))
                 @test data.dt == kw.dt && data.note == "test" && data.durations == (1:3) .* 1e-4
+                # A file saved before the absorbed energy was recorded gives it as NaN
+                LaserAblation.HDF5.h5open(f -> LaserAblation.HDF5.delete_object(f, "Q"), file, "r+")
+                @test isequal(load_simulation(file)[1].Q, fill(NaN, size(res.T)))
             end
         end
     end
