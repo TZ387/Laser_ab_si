@@ -173,6 +173,15 @@ nearest(c, p) = argmin(abs.(c .- p))
 # The array A mirrored along dimension dims and joined to it, when on
 unfold(A, dims, on) = on ? cat(reverse(A; dims), A; dims) : A
 
+# The results of the whole box from those of the half or quarter simulated, halved in x when hx and in y when hy
+mirror(A, hx, hy) = unfold(unfold(A, 1, hx), 2, hy)
+
+# Depth of the tissue ablated from each column [cm], from the number s of ablated cells at its top
+ablated_depth(s, dz, hx, hy) = mirror(Array(s)[:, :, 1] .* dz, hx, hy)
+
+# The probe temperatures T_rec recorded at the times t, as a matrix (time, probe)
+probe_matrix(t, T_rec) = permutedims(reshape(T_rec, :, length(t)))
+
 # Time step [s], dt or by default 0.9 of the stability limit rounded down to two significant digits, and the
 # conductances over it [J/(cm³·K)] of a cell to a neighbour in x, y and z, none with a single cell across, and of the
 # surface cell to the air, in series with its upper half. The keywords are those of run_simulation.
@@ -257,7 +266,7 @@ function run_simulation(m::Tissue, l, ::Type{A}, interrupted; t_end, dt = nothin
                         perfusion = 0.0, T_blood = T_initial, stop_at_ablation = false, probes = Float64[],
                         snapshots = Float64[], record_every = 1, live = false, frames = live ? 100 : 0) where {A}
     beams = l isa AbstractArray{<:Pair} ? vec(l) : [l => beam]
-    lasers = first.(beams)
+    lasers = Vector{Any}(first.(beams))  # of any type, so that time_loop is compiled once for all
     # dt is set here, before the closures below capture it, which keeps it from being boxed
     dt, (g_x, g_y, g_z, g_air) = time_step(m, dt, lasers; Lz, nz, Lx, Ly, nx, ny, h_air)
     dx, dy, dz = Lx / nx, Ly / ny, Lz / nz
@@ -271,14 +280,13 @@ function run_simulation(m::Tissue, l, ::Type{A}, interrupted; t_end, dt = nothin
     halve(n, dims) = iseven(n) && maximum(abs.(profiles .- reverse(profiles; dims))) <= 1e-12 * maximum(profiles)
     hx, hy = halve(nx, 1), halve(ny, 2)
     ix, iy = hx ? (nx ÷ 2 + 1:nx) : (1:nx), hy ? (ny ÷ 2 + 1:ny) : (1:ny)
-    mirror(A) = unfold(unfold(A, 1, hx), 2, hy)  # the results of the whole box
 
-    g_blood = A(m.rho_b * m.cb * dt .* (perfusion isa Real ? fill(perfusion, nz) : perfusion.(z)))  # of each layer
+    g_blood = A([m.rho_b * m.cb * dt * (perfusion isa Real ? perfusion : perfusion(zk)) for zk in z])  # of each layer
     T_abl = ablation_temperature(m) + T_K
     # An absorption coefficient [1/cm] that depends on the temperature is tabulated over the temperatures [K] the tissue
     # can reach, so that any function works, also on the GPU, whose kernels get the tissue without it
     Ts = range(min(T_initial, T_air, T_blood) + T_K, T_abl, length = 1001)
-    μ_table = A(m.mu isa Real ? [m.mu] : Float64.(m.mu.(Ts .- T_K)))  # Float64 also when it returns integers
+    μ_table = A([Float64(m.mu isa Real ? m.mu : m.mu(T)) for T in Ts .- T_K])  # Float64 also for integers
     m_step = Tissue((f == :mu ? 0.0 : getfield(m, f) for f in fieldnames(Tissue))...)
     Ea_R = m.Ea / R_gas
     probes = NTuple{3, Float64}[p isa Real ? (0.0, 0.0, p) : Tuple(p) for p in probes]
@@ -287,35 +295,49 @@ function run_simulation(m::Tissue, l, ::Type{A}, interrupted; t_end, dt = nothin
                  interpolation(z, p[3])) for p in probes]
     probe_i = A([L[sx[a][1], sy[b][1], sz[c][1]] for a in 1:2, b in 1:2, c in 1:2, (sx, sy, sz) in stencils])
     probe_w = [sx[a][2] * sy[b][2] * sz[c][2] for a in 1:2, b in 1:2, c in 1:2, (sx, sy, sz) in stencils]
-    snap_steps = sort(round.(Int, snapshots ./ dt))
+    snap_steps = sort(Int[round(Int, t / dt) for t in snapshots])
     nsteps = round(Int, t_end / dt)
     any(>(nsteps), snap_steps) && @warn "Snapshots after t_end are not recorded"
     frames == 1 && error("frames must be 0 or at least 2: the first is at t = 0, the last at t_end")
     frame_steps = round.(Int, range(0, nsteps, length = frames))
-    show_frame = live ? live_timelapse(m, x, y, z, probes, t_end, T_initial) : nothing
+    live_view = Function[]  # of any type, as lasers
+    live && push!(live_view, live_timelapse(m, x, y, z, probes, t_end, T_initial))
 
     T = A(fill(T_initial + T_K, length(ix), length(iy), nz))
     A === Array && Threads.nthreads() == 1 && length(T) >= 2min_chunk &&
         @info "Julia is running on one thread; start it with --threads auto to use all CPU cores" maxlog = 1
-    T_new = similar(T)
-    T_peak = copy(T)
-    Omega = zero(T)
-    Q = zero(T)  # energy absorbed by each cell [J/cm³]
     P = A(profiles[ix, iy, :])
     F = A(zeros(length(ix), length(iy)))  # fluence delivered to each column in a step [J/cm²]
-    F_beam = zeros(length(beams))         # and by each beam, at its peak
-    F_total = zero(F_beam)
     # For a constant absorption coefficient, the light absorbed by each layer below the surface per unit fluence [1/cm],
     # Beer's law; otherwise the fraction of the light that passes the bottom of each cell, recomputed every step
     light = m.mu isa Real ? A([(exp(-m.mu * (i - 1) * dz) - exp(-m.mu * i * dz)) / dz for i in 1:nz]) : zero(T)
-    τ = similar(light)  # work space
     s = A(zeros(Int, length(ix), length(iy), 1))  # number of ablated cells at the top of each column
     layer = A(reshape(collect(1:nz), 1, 1, nz))
     # As one argument, which makes the broadcast of the step much cheaper to set up
     step_args = (m_step, F, s, light, dz, g_x, g_y, g_z, g_air, T_air + T_K, g_blood, T_blood + T_K)
-    ablated() = mirror(Array(s)[:, :, 1] .* dz)   # depth of the tissue ablated from each column [cm]
+    (; T, T_peak, Omega, Q, F_total, t_rec, T_rec, t_snap, T_snap, frame_list, t_ablation) =
+        time_loop(; interrupted, T, step_args, lasers, P, layer, nsteps, dt, T_abl, stop_at_ablation, record_every,
+                  probe_i, probe_w, snap_steps, frame_steps, z, hx, hy, live_view, μ_table, T_lo = first(Ts),
+                  ΔT = step(Ts), Ea_R)
+    return SimulationResult(m, x, y, z, sum(F_total[b] .* profiles[:, :, b] for b in eachindex(beams)), dt, t_rec,
+                            probes, probe_matrix(t_rec, T_rec), t_snap,
+                            mirror(reshape(T_snap, size(T)..., length(t_snap)), hx, hy), frame_list,
+                            mirror(Array(T_peak) .- T_K, hx, hy), mirror(Array(T) .- T_K, hx, hy),
+                            mirror(Array(Omega), hx, hy), mirror(Array(Q), hx, hy), ablated_depth(s, dz, hx, hy),
+                            t_ablation)
+end
+
+# The time loop of run_simulation, from the temperature T [K]. Its arguments have the same types whatever the functions
+# and keywords of the user, so that it is compiled once, and not again for every new beam or intensity function.
+function time_loop(; interrupted, T, step_args, lasers, P, layer, nsteps, dt, T_abl, stop_at_ablation, record_every,
+                   probe_i, probe_w, snap_steps, frame_steps, z, hx, hy, live_view, μ_table, T_lo, ΔT, Ea_R)
+    m_step, F, s, light, dz = step_args
+    T_new, T_peak, Omega = similar(T), copy(T), zero(T)
+    Q = zero(T)  # energy absorbed by each cell [J/cm³]
+    τ = similar(light)  # work space
+    F_beam = zeros(length(lasers))  # fluence delivered by each beam in a step, at its peak
+    F_total = zero(F_beam)
     t_rec, T_rec, t_snap, T_snap, frame_list = Float64[], Float64[], Float64[], Float64[], Frame[]
-    T_probe() = permutedims(reshape(T_rec, :, length(t_rec)))  # the probe temperatures, (time, probe)
     t_ablation = nothing
     any_ablated = false
     js = 1
@@ -345,16 +367,17 @@ function run_simulation(m::Tissue, l, ::Type{A}, interrupted; t_end, dt = nothin
             append!(T_snap, Array(T) .- T_K)
             js += 1
         end
-        if n in frame_steps || stop && frames > 0
+        if n in frame_steps || stop && !isempty(frame_steps)
             Ω = Array(Omega)
             depth = [coagulation_depth(view(Ω, i, j, :), z) for i in axes(Ω, 1), j in axes(Ω, 2)]
-            push!(frame_list, (t = t, I0 = maximum(F) / dt, T = mirror(Float32.(Array(T) .- T_K)),
-                               coagulation_depth = mirror(depth), ablation_depth = ablated()))
-            live && show_frame(frame_list[end], t_rec, T_probe())
+            push!(frame_list, (t = t, I0 = maximum(F) / dt, T = mirror(Float32.(Array(T) .- T_K), hx, hy),
+                               coagulation_depth = mirror(depth, hx, hy),
+                               ablation_depth = ablated_depth(s, dz, hx, hy)))
+            foreach(f -> f(frame_list[end], t_rec, probe_matrix(t_rec, T_rec)), live_view)
         end
         (stop || n == nsteps) && break
 
-        m.mu isa Real || transmission!(light, τ, T, μ_table, first(Ts), step(Ts), dz)
+        light isa AbstractVector || transmission!(light, τ, T, μ_table, T_lo, ΔT, dz)  # for μ(T)
         F_total .+= F_beam
         all(iszero, F_beam) || each_cell!(absorbed_energy, Q, Q, CartesianIndices(Q), (step_args,))
         each_cell!(stepped_temperature, T_new, (T,), CartesianIndices(T), (step_args,), Val(any_ablated))
@@ -363,11 +386,7 @@ function run_simulation(m::Tissue, l, ::Type{A}, interrupted; t_end, dt = nothin
         each_cell!((Ω, T) -> isnan(T) ? Ω : Ω + m_step.A * exp(-Ea_R / T) * dt, Omega, Omega, T)
         map!((Tp, T) -> ifelse(T > Tp, T, Tp), T_peak, T_peak, T)
     end
-
-    return SimulationResult(m, x, y, z, sum(F_total[b] .* profiles[:, :, b] for b in eachindex(beams)), dt, t_rec,
-                            probes, T_probe(), t_snap, mirror(reshape(T_snap, size(T)..., length(t_snap))), frame_list,
-                            mirror(Array(T_peak) .- T_K), mirror(Array(T) .- T_K), mirror(Array(Omega)),
-                            mirror(Array(Q)), ablated(), t_ablation)
+    return (; T, T_peak, Omega, Q, F_total, t_rec, T_rec, t_snap, T_snap, frame_list, t_ablation)
 end
 
 """
