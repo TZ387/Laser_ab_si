@@ -458,7 +458,7 @@ For skin, $c_{\rm eff}$ above $T_0$ is up to 22 % larger than $c$, mostly becaus
 
 #### Onset
 
-Ablation starts when the cavity pressure $p$ reaches the tensile strength $\sigma_c$. As $p$ always increases with $T$, this happens when $T$ reaches the ablation temperature $T_{ab}$, at which $p(T_{ab}) = \sigma_c$. The code finds $T_{ab}$ once, by bisection (`ablation_temperature`); for skin it is 265 °C. The first time any part of the tissue reaches $T_{ab}$ is the onset of ablation, `t_ablation`. With `stop_at_ablation = true` the simulation stops there, as in the paper, whose program "can not" treat the ablation itself. Otherwise the ablated tissue is removed.
+Ablation starts when the cavity pressure $p$ reaches the tensile strength $\sigma_c$. As $p$ increases with $T$, this happens when $T$ reaches the ablation temperature $T_{ab}$, at which $p(T_{ab}) = \sigma_c$. The code finds $T_{ab}$ once, by bisection (`ablation_temperature`); for skin it is 265 °C. The pressure (5) increases only up to $T_{\max} = \sqrt{T_0\,(T_0 + 2q_0/(c_w - c_v))}$, with $T_0$ in kelvin, which is 591 °C, where it reaches 18.1 MPa; beyond it, the falling latent heat $\bar q$ lowers it. The bisection therefore stops at $T_{\max}$, and a $\sigma_c$ above 18.1 MPa, which the pressure never reaches, is an error. The first time any part of the tissue reaches $T_{ab}$ is the onset of ablation, `t_ablation`. With `stop_at_ablation = true` the simulation stops there, as in the paper, whose program "can not" treat the ablation itself. Otherwise the ablated tissue is removed.
 
 #### Removal of the ablated tissue
 

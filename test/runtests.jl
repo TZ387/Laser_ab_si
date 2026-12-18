@@ -31,6 +31,10 @@ end
     @testset "Equation of state" begin
         @test cavity_state(skin, skin.T0) == (p = skin.p0, v = 1.0, x = 0.0)
         @test cavity_state(skin, ablation_temperature(skin)).p ≈ skin.sigma_c
+        # The pressure peaks at 18.08 MPa, at 591 °C: a sigma_c just below is reached, and one above never is
+        m = Tissue(sigma_c = 18.08)
+        @test cavity_state(m, ablation_temperature(m)).p ≈ m.sigma_c
+        @test_throws ErrorException ablation_temperature(Tissue(sigma_c = 18.09))
 
         # The volume is continuous at the cross-over volume 4 V0
         p_cross = skin.p0 + (cbrt(4) - 1) * 2skin.E1 / (1 + skin.nu)

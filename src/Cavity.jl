@@ -59,10 +59,17 @@ end
 """
     ablation_temperature(tissue)
 
-Temperature [°C] at which the cavity pressure reaches the tensile strength `sigma_c` and ablation starts.
+Temperature [°C] at which the cavity pressure reaches the tensile strength `sigma_c` and ablation starts. The pressure
+peaks at 18.1 MPa, at 591 °C, for the default properties of water; a larger `sigma_c` is an error.
 """
 function ablation_temperature(m::Tissue)
-    lo, hi = boiling_point(m), boiling_point(m) + 1000
+    # The pressure of eq. (5) rises with T up to T_max, where dp/dT = 0, and then falls with the averaged latent heat
+    T0 = boiling_point(m)
+    T_max = m.cw > m.cv ? sqrt(T0 * (T0 + 2m.q0 / (m.cw - m.cv))) : Inf
+    lo, hi = T0, min(T_max, T0 + 1000)
+    p_max = saturation_pressure(m, hi)
+    p_max >= m.sigma_c || error("the cavity pressure never reaches sigma_c = $(m.sigma_c) MPa: it is at most ",
+                                "$(round(p_max, sigdigits = 3)) MPa, at $(round(hi - T_K, digits = 1)) °C")
     for _ in 1:100
         mid = (lo + hi) / 2
         saturation_pressure(m, mid) < m.sigma_c ? (lo = mid) : (hi = mid)
