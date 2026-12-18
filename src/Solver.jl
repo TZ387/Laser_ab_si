@@ -15,6 +15,7 @@ Base.@kwdef struct Laser
     rep_rate :: Float64 = 0.0    # Repetition rate [Hz], needed when n_pulses > 1
     delay    :: Float64 = 0.0    # Start of the first pulse [s]
     function Laser(fluence, duration, n_pulses, rep_rate, delay)
+        duration > 0 || error("a pulse needs a duration above 0")
         n_pulses == 1 || 0 < duration * rep_rate < 1 ||
             error("n_pulses > 1 needs a rep_rate at which the pulses do not overlap")
         return new(fluence, duration, n_pulses, rep_rate, delay)

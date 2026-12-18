@@ -159,6 +159,7 @@ end
         res = run_simulation(skin, laser; t_end = 2.5e-3, dt = 0.7e-6, Lz = depth, nz = 400)
         stored = sum(skin.rho * c_liquid .* (res.T .- 36)) * 0.5µm
         @test stored ≈ 3F * (1 - exp(-skin.mu * depth)) rtol = 1e-8
+        @test_throws ErrorException Laser(fluence = F, duration = 0.0)  # which would deliver F/0
 
         # Time steps that span several pulses, on a coarse grid
         laser = Laser(fluence = F, duration = 20e-6, n_pulses = 10, rep_rate = 1e4)
