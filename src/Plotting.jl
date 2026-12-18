@@ -214,18 +214,20 @@ function live_timelapse(m::Tissue, x, y, z, probes, t_end, T_initial)
 end
 
 """
-    plot_timelapse(res; file = nothing, framerate = 20)
+    plot_timelapse(res; file = nothing, framerate = 20, colorrange = nothing)
 
 Replay of the time-lapse frames of `res`, recorded with `frames` in `run_simulation`: the temperature in three slices
 that sliders move, with the boiling, coagulated and ablated zones, or for a single column its profile, with the ablated
 and coagulated layers, and the probe temperatures, with a time slider and a play button. With a `file` name such as
-`"timelapse.mp4"`, the replay is also saved as a video.
+`"timelapse.mp4"`, the replay is also saved as a video. `colorrange = (T_lo, T_hi)` [°C] sets the temperatures that
+the colours and the probe plot span, by default from the initial to the peak temperature; a narrower one shows the
+heat spreading after short peaks, which it cuts.
 """
-function plot_timelapse(res::SimulationResult; file = nothing, framerate = 20)
+function plot_timelapse(res::SimulationResult; file = nothing, framerate = 20, colorrange = nothing)
     isempty(res.frames) && error("the result has no time-lapse frames; run the simulation with frames > 0")
     T_min, T_max = res.frames[1].T[1], maximum(res.T_peak)
     fig, show! = timelapse_figure(res.tissue, res.x, res.y, res.z, res.probes, res.frames[end].t,
-                                  (T_min, max(T_max, T_min + 1)))
+                                  @something(colorrange, (T_min, max(T_max, T_min + 1))))
     controls = GridLayout(fig[end + 1, :])
     play = Button(controls[1, 1], label = "Play / pause")
     slider = Slider(controls[1, 2], range = eachindex(res.frames), startvalue = length(res.frames))

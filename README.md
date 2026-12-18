@@ -69,7 +69,7 @@ The scripts in [Examples/](Examples) are meant to be run and modified. Each one 
 | [3](Examples/Example3_pulse_train.jl) | A train of pulses below the ablation threshold (Figs. 11 and 12) |
 | [4](Examples/Example4_pulse_shape.jl) | A pulse of any temporal shape, given as a function of time or as a list of intensities |
 | [5](Examples/Example5_beam_profile.jl) | A beam of finite size, in 3D |
-| [6](Examples/Example6_microbeams.jl) | A pulse split into an array of microbeams (fractional treatment), in 3D |
+| [6](Examples/Example6_microbeams.jl) | A SMOOTH pulse train in the 7 mm dot pattern of a patterned handpiece (PS03X), and the heat spreading between the dots for 2 s, in 3D |
 | [7](Examples/Example7_scanned_spots.jl) | Spots fired one after another, as by a scanner, and spots fired together, in 3D |
 | [8](Examples/Example8_ablation.jl) | Pulses above the ablation threshold: ablation and coagulation depths versus fluence, and a time-lapse of one pulse, in 3D |
 
@@ -280,6 +280,7 @@ Such a function should not start from the paper's 3000 cm⁻¹, which already in
   - In 3D it shows the temperature in the same cross-sections, with the zones that are boiling, coagulated and ablated at each moment. Ablated tissue is left out, so the crater can be seen to grow (Example 8).
   - In 1D it shows the temperature along the beam axis, with the ablated layer and the coagulated layer below it.
   - `plot_timelapse(res; file = "timelapse.mp4")` also saves it as a video.
+  - The colours span the temperatures from the initial to the peak one. `plot_timelapse(res; colorrange = (36, 50))` narrows them to 36–50 °C, and cuts the peaks above, to show heat that spreads slowly after short peaks (Example 6).
   - Each frame stores the whole temperature field, 4 bytes per cell (2.3 MB in Example 5), so large grids need fewer frames.
   - With `live = true`, `run_simulation` shows the time-lapse while it runs.
 - `plot_slices(res, data)` shows the same kind of cross-sections of any 3D field: by default the peak temperature, or e.g. the fractional damage with `plot_slices(res, 1 .- exp.(-res.Omega); label = "Damage")`, or where the light was absorbed with `plot_slices(res, res.Q; label = "Absorbed energy (J/cm³)")`.
