@@ -1,5 +1,6 @@
 # Train of sub-ablative Er:YAG pulses (paper Figs. 11 and 12)
 using LaserAblation
+using GLMakie
 
 tissue = Tissue()  # human skin, paper Table 1
 

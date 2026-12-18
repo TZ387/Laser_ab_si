@@ -1,5 +1,6 @@
 # Pulse of any temporal shape, given as a function of time or as a vector of intensities
 using LaserAblation
+using GLMakie
 
 tissue = Tissue()  # human skin, paper Table 1
 

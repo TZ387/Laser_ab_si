@@ -1,5 +1,6 @@
 # Single Er:YAG pulse on human skin (paper Figs. 4 to 6)
 using LaserAblation
+using GLMakie
 
 tissue = Tissue()  # human skin, paper Table 1; change values with keywords, e.g. Tissue(mu = 2500, sigma_c = 3.0) [1/cm, MPa]
 
