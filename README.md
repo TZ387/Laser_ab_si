@@ -202,7 +202,7 @@ ablation_temperature(tissue)           # temperature at which ablation starts [Â
 cavity_state(tissue, 200.0)            # pressure [MPa], volume and vapour fraction of the tissue water at 200 Â°C
 ```
 
-The coagulation depth is measured from the original surface, so it includes the ablated tissue. `ablation_threshold` runs the simulation repeatedly and accepts the keywords of `run_simulation`. Only the temporal shape of `laser` matters, not its fluence, and only a single beam is allowed. For an intensity function, `t_end`, the end of the irradiation, must be given.
+The coagulation depth is the depth of the bottom of the coagulated tissue, measured from the original surface. It therefore includes the ablated tissue, and any tissue above the coagulated layer that a cooled surface keeps from coagulating. `ablation_threshold` runs the simulation repeatedly and accepts the keywords of `run_simulation`. Only the temporal shape of `laser` matters, not its fluence, and only a single beam is allowed. For an intensity function, `t_end`, the end of the irradiation, must be given.
 
 ### Beam shape and size (3D)
 
