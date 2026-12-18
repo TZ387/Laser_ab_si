@@ -328,6 +328,16 @@ echo 'export JULIA_NUM_THREADS=auto' >> ~/.bashrc                            # L
 
 `Threads.nthreads()` gives the number of threads.
 
+Independent simulations, such as a sweep over the fluence, can also run at the same time, each as a task of its own. This speeds up 1D simulations, which are too small to split: on the laptop above, the eight of Example 8 run about 3 times faster, with the same results.
+
+```julia
+tasks = [Threads.@spawn run_simulation(tissue, Laser(fluence = F, duration = τ); t_end = τ + 5ms, dt, Lz, nz)
+         for F in fluences]
+results = fetch.(tasks)
+```
+
+Leave out `live = true` there, as GLMakie cannot draw from several threads at once. Ctrl-C stops only the waiting in `fetch`; the simulations already started run on to the end.
+
 ### GPU
 
 With `use_gpu = true`, `run_simulation` and `ablation_threshold` run on an NVIDIA GPU with [CUDA.jl](https://cuda.juliagpu.org/). This needs an NVIDIA GPU with an up-to-date driver. The GPU computes in double precision, like the CPU, and its results agree with the CPU's to rounding error; they are returned as ordinary arrays either way.
