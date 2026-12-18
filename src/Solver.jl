@@ -1,7 +1,6 @@
 using CUDA: CUDA, CuArray
 
 const R_gas = 8.314  # Molar gas constant [J/(mol·K)]
-const interrupted = Threads.Atomic{Bool}(false)  # set when the caller of a run on another thread is interrupted
 
 """
     Laser(; fluence, duration, n_pulses = 1, rep_rate = 0.0, delay = 0.0)
@@ -240,8 +239,8 @@ function run_simulation(m::Tissue, l; use_gpu = false, kwargs...)
     A = use_gpu ? CuArray : Array  # the array type as an argument keeps the loop type-stable
     # On another thread, and called dynamically, so that neither the run nor its compilation for each new function of
     # the user holds up this thread, which runs the GLMakie windows. The GPU and the live view stay on this one.
-    simulate() = Base.invokelatest(run_simulation, m, l, A; kwargs...)
-    interrupted[] = false
+    interrupted = Threads.Atomic{Bool}(false)  # of this run alone, so that an interrupt stops no other
+    simulate() = Base.invokelatest(run_simulation, m, l, A, interrupted; kwargs...)
     (use_gpu || get(kwargs, :live, false)) && return simulate()
     try
         return fetch(Threads.@spawn simulate())
@@ -251,8 +250,8 @@ function run_simulation(m::Tissue, l; use_gpu = false, kwargs...)
     end
 end
 
-function run_simulation(m::Tissue, l, ::Type{A}; t_end, dt = nothing, Lz, nz, Lx = 0.0, Ly = 0.0, nx = 1, ny = 1,
-                        beam = (x, y) -> 1.0, T_initial = 36.0, h_air = 0.0, T_air = T_initial,
+function run_simulation(m::Tissue, l, ::Type{A}, interrupted; t_end, dt = nothing, Lz, nz, Lx = 0.0, Ly = 0.0,
+                        nx = 1, ny = 1, beam = (x, y) -> 1.0, T_initial = 36.0, h_air = 0.0, T_air = T_initial,
                         perfusion = 0.0, T_blood = T_initial, stop_at_ablation = false, probes = Float64[],
                         snapshots = Float64[], record_every = 1, live = false, frames = live ? 100 : 0) where {A}
     beams = l isa AbstractArray{<:Pair} ? vec(l) : [l => beam]
