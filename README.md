@@ -626,14 +626,16 @@ the 3D form of (13). This is roughly the time heat needs to diffuse across one c
 
 The tests check the code against exact references:
 
+- the equation of state: the effective heat capacity against finite differences of the cavity state, the continuity of the cavity volume, and the pressure at the ablation temperature;
 - analytic solutions of heat diffusion below the boiling point, for a pulse in 1D and for a Gaussian beam in 3D;
 - analytic solutions for cooling by air and by blood perfusion;
+- the damage integral of tissue held at a constant temperature;
 - energy conservation, over a train of pulses and with several beams;
 - the energy needed to reach the onset of ablation without conduction;
 - the energy balance when tissue is ablated, without conduction;
 - the temperature profile without conduction, for a temperature-dependent absorption coefficient.
 
-They also check that a symmetric beam computed on a quarter of the box gives the same result as the whole box, that the default time step is 0.9 of the stability limit rounded down, that saved results load back unchanged, and that the GPU agrees with the CPU.
+They also check that a symmetric beam computed on a quarter of the box gives the same result as the whole box, that the default time step is 0.9 of the stability limit rounded down, that saved results load back unchanged, that splitting the cells over several threads changes none of them, and that the GPU agrees with the CPU.
 
 The paper's own results are not fully consistent, so they are not used as references. With the default parameters:
 
