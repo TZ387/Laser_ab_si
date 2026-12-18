@@ -318,6 +318,7 @@ end
         # An intensity vector, whose elements last dt, needs it given, and so does a tissue without conduction
         @test_throws ErrorException run_simulation(skin, ones(10); grid...)
         @test_throws ErrorException run_simulation(Tissue(k = 0.0), laser; grid...)
+        @test_throws ErrorException run_simulation(skin, laser; grid..., nx = 4)  # several cells across need Lx
     end
 
     @testset "Saving and loading" begin

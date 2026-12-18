@@ -176,6 +176,7 @@ unfold(A, dims, on) = on ? cat(reverse(A; dims), A; dims) : A
 # conductances over it [J/(cm³·K)] of a cell to a neighbour in x, y and z, none with a single cell across, and of the
 # surface cell to the air, in series with its upper half. The keywords are those of run_simulation.
 function time_step(m::Tissue, dt, lasers; Lz, nz, Lx = 0.0, Ly = 0.0, nx = 1, ny = 1, h_air = 0.0, _...)
+    (nx > 1 && Lx <= 0 || ny > 1 && Ly <= 0) && error("nx > 1 needs a width Lx > 0, and ny > 1 a width Ly > 0")
     dz = Lz / nz
     G_x, G_y, G_z = (n > 1 ? m.k / (L / n)^2 : 0.0 for (n, L) in ((nx, Lx), (ny, Ly), (nz, Lz)))  # per unit time
     G_air = 1 / (1 / h_air + dz / (2 * m.k)) / dz
