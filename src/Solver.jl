@@ -415,10 +415,11 @@ ablation_depth(res::SimulationResult; x = 0.0, y = 0.0) = res.ablation_depth[nea
     coagulation_depth(res; x = 0.0, y = 0.0)
     coagulation_depth(Ω, z)
 
-Depth [cm] at which the damage integral drops to Ω = 0.5 in the column of `res` nearest to (`x`, `y`) [cm], by default
-the beam axis, interpolated in log Ω. It is measured from the original surface, so ablated tissue, which keeps its
-damage, counts. It is 0 when the surface is not coagulated, and the depth of the bottom cell when the whole column is.
-The second form takes the damage integral `Ω` of a column at the depths `z`.
+Depth [cm] of the bottom of the coagulated tissue, where the damage integral drops below Ω = 0.5 for the last time, in
+the column of `res` nearest to (`x`, `y`) [cm], by default the beam axis, interpolated in log Ω. It is measured from
+the original surface, so ablated tissue, which keeps its damage, counts, and so does tissue above the coagulated layer
+that a cooled surface keeps below Ω = 0.5. It is 0 when no tissue is coagulated, and the depth of the bottom cell when
+that cell is. The second form takes the damage integral `Ω` of a column at the depths `z`.
 """
 function coagulation_depth(res::SimulationResult; x = 0.0, y = 0.0)
     Ω = res.Omega[nearest(res.x, x), nearest(res.y, y), :]
@@ -428,11 +429,12 @@ end
 
 coagulation_depth(Ω::AbstractVector, z) = front_depth(Ω, z, 0.5, log)
 
-# Depth at which the values v at the depths z fall below level, interpolated linearly in f(v); 0 when v[1] is below
-# it and the bottom when none is. NaN, ablated tissue, counts as above, so the front is at least the crater bottom.
+# Depth at which the values v at the depths z fall below level for the last time, interpolated linearly in f(v); 0
+# when none reaches it and the bottom when the last does. NaN, ablated tissue, counts as above, so the front is at
+# least the crater bottom.
 function front_depth(v, z, level, f = identity)
-    v[1] < level && return 0.0
     i = findlast(x -> !(x < level), v)
+    i === nothing && return 0.0
     i == length(v) && return z[end]
     isnan(v[i]) && return (z[i] + z[i + 1]) / 2
     return z[i] + (z[i + 1] - z[i]) * (f(v[i]) - f(level)) / (f(v[i]) - f(v[i + 1]))

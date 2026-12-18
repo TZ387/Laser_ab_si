@@ -276,6 +276,9 @@ end
 
         # Ω = 0.5 lies 2/3 of the way from Ω = 2 to 0.25 in log Ω
         @test coagulation_depth([2.0, 0.25], [0.5, 1.5]) ≈ 0.5 + 2 / 3
+        # Below a cooled surface it is the bottom of the coagulated layer, and without one 0
+        @test coagulation_depth([0.25, 2.0, 0.25], [0.5, 1.5, 2.5]) ≈ 1.5 + 2 / 3
+        @test coagulation_depth([0.25, 0.4], [0.5, 1.5]) == 0
     end
 
     @testset "Intensity as a function or a vector" begin

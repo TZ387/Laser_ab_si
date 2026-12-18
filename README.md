@@ -608,7 +608,7 @@ the 3D form of (13). This is roughly the time heat needs to diffuse across one c
 
 ### Quantities derived from a simulation
 
-- **Coagulation depth** (`coagulation_depth`): the depth at which $\Omega$ drops through 0.5, in the column nearest to a lateral position, by default the beam axis $x = y = 0$. It is interpolated linearly in $\log\Omega$ between cell centres. It is measured from the original surface, and ablated tissue counts as coagulated. It is 0 if the surface cell has $\Omega < 0.5$.
+- **Coagulation depth** (`coagulation_depth`): the depth at which $\Omega$ drops through 0.5 for the last time, the bottom of the coagulated tissue, in the column nearest to a lateral position, by default the beam axis $x = y = 0$. It is interpolated linearly in $\log\Omega$ between cell centres. It is measured from the original surface: ablated tissue counts as coagulated, and so does tissue above the coagulated layer that a cooled surface (`h_air`) keeps below $\Omega = 0.5$. It is 0 if no cell has $\Omega \ge 0.5$.
 - **Ablation depth** (`ablation_depth`): the depth of the tissue ablated from the column nearest to a lateral position, by default the beam axis. `res.ablation_depth` holds it for every column.
 - **Ablation threshold** (`ablation_threshold`): the lowest peak fluence at which ablation starts, for a given shape of the intensity in time and a given beam profile.
   - For a `Laser`, it is the fluence of one pulse. An intensity function or vector keeps its shape and is scaled, and the threshold is the fluence it delivers up to `t_end`.
