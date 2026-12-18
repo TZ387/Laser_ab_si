@@ -17,7 +17,7 @@ The paper's model is one-dimensional and stops when ablation starts. This packag
 - **3D:** beams of any shape and size, and several beams fired at different times, such as scanned spots. The 1D model of the paper is the default.
 - **Ablation:** the ablated tissue is removed and the simulation goes on. It can also stop when ablation starts, as in the paper.
 - **Optional extras**, off by default as in the paper: an absorption coefficient that changes with temperature, cooling of the surface by air, and cooling by blood flow.
-- **GPU:** large 3D simulations can run on an NVIDIA graphics card.
+- **Speed:** 3D simulations run on all CPU cores, and large ones can run on an NVIDIA graphics card.
 
 **Contents:** [Getting started](#getting-started) · [Examples](#examples) · [Using the package](#using-the-package) · [Model](#model) · [Comparison with the paper](#comparison-with-the-paper) · [Code layout](#code-layout)
 
@@ -26,14 +26,14 @@ The paper's model is one-dimensional and stops when ablation starts. This packag
 You need [Julia](https://julialang.org/downloads/) 1.12 or newer. In a terminal, in the folder of this repository:
 
 ```bash
-julia --project=. -e 'using Pkg; Pkg.instantiate()'           # install the dependencies (once)
-julia --project=. -i Examples/Example1_single_pulse.jl        # run an example
-julia --project=. -e 'using Pkg; Pkg.test()'                  # run the tests (optional, a few minutes)
+julia --project=. -e 'using Pkg; Pkg.instantiate()'                          # install the dependencies (once)
+julia --project=. --threads auto -i Examples/Example1_single_pulse.jl        # run an example
+julia --project=. -e 'using Pkg; Pkg.test(julia_args = ["--threads=auto"])'  # run the tests (optional, a few minutes)
 ```
 
-The first time, Julia compiles the plotting (GLMakie) and GPU (CUDA) packages, which can take several minutes.
+The first time, Julia compiles the plotting (GLMakie) and GPU (CUDA) packages, which can take several minutes. `--threads auto` lets 3D simulations use all CPU cores ([Threads](#threads)).
 
-The examples show their results in windows. With `-i`, Julia keeps running after the example, so its windows stay open. The results, such as `res`, can then still be used at the `julia>` prompt; `exit()` quits. Without `-i`, the windows close as soon as the script ends. In a Julia session that is already running, started with `julia --project=.`, run an example with `include("Examples/Example1_single_pulse.jl")`.
+The examples show their results in windows. With `-i`, Julia keeps running after the example, so its windows stay open. The results, such as `res`, can then still be used at the `julia>` prompt; `exit()` quits. Without `-i`, the windows close as soon as the script ends. In a Julia session that is already running, started with `julia --project=. --threads auto`, run an example with `include("Examples/Example1_single_pulse.jl")`.
 
 ### A first simulation
 
@@ -315,6 +315,19 @@ The attribute `units` of the file gives the units, those of the package. The arr
 
 To look inside a file, open it with [HDFView](https://www.hdfgroup.org/download-hdfview/) or the H5Web extension of VS Code, or read it with `h5read` in MATLAB or h5py in Python. MATLAB shows the arrays in the same order as Julia, `T_peak` as `[x, y, z]`. HDFView and Python show them in reverse order, `[z, y, x]`.
 
+### Threads
+
+Julia starts with one thread unless told otherwise. With several, `run_simulation` splits each time step of a grid of 1024 cells or more into parts that the CPU cores compute at the same time, and the results are the same as on one thread, to the last digit. On a laptop with 4 cores and 8 threads, 3D simulations run 2 to 3 times faster: Example 6 takes 1.6 minutes instead of 3.2. A 1D simulation of a few hundred cells is too small to split, and runs on one thread as before. When Julia runs on one thread and the grid could be split, `run_simulation` says so, once per session.
+
+To use all threads, start Julia with `julia --project=. --threads auto`. To use them in every session, set an environment variable once for your user account; it takes effect in newly opened terminals:
+
+```text
+echo 'export JULIA_NUM_THREADS=auto' >> ~/.bashrc                            # Linux; ~/.zshrc on macOS
+[Environment]::SetEnvironmentVariable("JULIA_NUM_THREADS", "auto", "User")   # Windows PowerShell
+```
+
+`Threads.nthreads()` gives the number of threads.
+
 ### GPU
 
 With `use_gpu = true`, `run_simulation` and `ablation_threshold` run on an NVIDIA GPU with [CUDA.jl](https://cuda.juliagpu.org/). This needs an NVIDIA GPU with an up-to-date driver. The GPU computes in double precision, like the CPU, and its results agree with the CPU's to rounding error; they are returned as ordinary arrays either way.
@@ -328,7 +341,7 @@ The GPU pays off only for large grids. Each time step on the GPU has a fixed ove
 | 10⁵ | 5 times faster |
 | 10⁶ and more | 8 to 9 times faster |
 
-Example 1, with 400 cells, takes 1.3 s on the GPU and 0.07 s on the CPU. The first GPU run in a Julia session takes about 10 s longer, while CUDA starts up and compiles the code.
+On all threads of the CPU ([Threads](#threads)), large grids run 2 to 3 times faster than on one core, so the GPU gains that much less. Example 1, with 400 cells, takes 1.3 s on the GPU and 0.07 s on the CPU. The first GPU run in a Julia session takes about 10 s longer, while CUDA starts up and compiles the code.
 
 ## Model
 
@@ -597,6 +610,7 @@ the 3D form of (13). This is roughly the time heat needs to diffuse across one c
 - Two corrections to the printed equations: in (9) the vapour density $\rho_v$ must be the water density $\rho_w$, as differentiating (3) shows, and (9) is written for the low-strain regime only. The code uses the general $dv/dp$, which covers both regimes.
 - As in the paper, $dp/dT$ comes from (4), which is not exactly the derivative of (5). $c_{\rm eff}$ is therefore slightly inconsistent with $p(T)$: by 0.2 % at 200 °C and 1.2 % at 265 °C.
 - Temperatures are in kelvin inside the code and in °C at its interface.
+- On several threads, each pass over the cells of a large enough grid is split into chunks of layers that are computed at the same time. Every cell is computed as on one thread, so the results do not depend on the number of threads.
 
 ## Comparison with the paper
 

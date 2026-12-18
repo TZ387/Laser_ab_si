@@ -335,6 +335,17 @@ end
         end
     end
 
+    @testset "Threads" begin
+        # On several threads, each_cell! splits a pass over the cells into chunks of layers. Every cell must come out
+        # exactly as from one broadcast or map!, for grids too small to split, long columns, odd sizes and thin slabs.
+        for dims in ((1, 1, 400), (1, 1, 5000), (37, 29, 13), (200, 200, 3), (2, 3, 700))
+            A, B = rand(dims...), rand(dims...)
+            up(A, I) = A[I[1], I[2], max(I[3] - 1, 1)] - A[I]  # reads a neighbour, as the time step does
+            @test LaserAblation.each_cell!(up, similar(A), (A,), CartesianIndices(A)) == up.((A,), CartesianIndices(A))
+            @test LaserAblation.each_cell!((a, b) -> a * exp(-b), similar(A), A, B) == A .* exp.(-B)
+        end
+    end
+
     @testset "GPU matches the CPU" begin
         if CUDA.functional()
             # A Gaussian beam through boiling and ablation with all the options, for a constant μ and a μ(T) that is a

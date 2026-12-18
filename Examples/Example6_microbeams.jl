@@ -1,6 +1,6 @@
 # One Er:YAG SMOOTH pulse in the 7 mm dot pattern of a patterned handpiece such as the PS03X, and the heat spreading
 # between the dots for 2 s, in 3D. The pattern is that of Kažič et al., J. LA&HA 2023(1): dots 0.85 mm across, which
-# cover 25 to 30 % of the spot. It runs for about 3.5 minutes on the CPU.
+# cover 25 to 30 % of the spot. It runs for about 3.5 minutes on one CPU thread, and half that on 8 (README, Threads).
 using LaserAblation
 using GLMakie
 

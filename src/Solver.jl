@@ -91,10 +91,10 @@ Base.@propagate_inbounds absorbed(passed::AbstractArray{<:Any, 3}, dz, i, j, k, 
     ((k > 1 ? passed[i, j, k - 1] : 1.0) - passed[i, j, k]) / dz
 Base.@propagate_inbounds absorbed(per_layer::AbstractVector, _, _, _, _, ℓ) = ℓ > 0 ? per_layer[ℓ] : 0.0
 
-# Energy absorbed by cell I in a step [J/cm³], the first term of ΔQ in stepped_temperature
-Base.@propagate_inbounds function absorbed_energy(I, (_, F, s, light, dz, _...))
+# Energy absorbed by cell I by the end of a step [J/cm³]: Q at its start and the first term of ΔQ in stepped_temperature
+Base.@propagate_inbounds function absorbed_energy(Q, I, (_, F, s, light, dz, _...))
     i, j, k = Tuple(I)
-    return F[i, j] * absorbed(light, dz, i, j, k, k - s[i, j, 1])
+    return Q + F[i, j] * absorbed(light, dz, i, j, k, k - s[i, j, 1])
 end
 
 # Temperature of cell I after one explicit time step, eq. (8), with the fluence F[i, j] entering column (i, j) below
@@ -118,12 +118,35 @@ Base.@propagate_inbounds function stepped_temperature(T, I, (m, F, s, light, dz,
     return Ti + ΔQ / (m.rho * effective_heat_capacity(m, Ti))
 end
 
+const min_chunk = 512  # fewest cells for a task on a CPU thread; fewer take longer to start than to compute
+
+# map! when every argument is an array, which is faster than a broadcast in 1D, and broadcast! otherwise. F and N make
+# Julia compile these for each function and its arguments, which it does not do for arguments that it only passes on.
+serial!(f::F, dest, args::Vararg{AbstractArray, N}) where {F, N} = map!(f, dest, args...)
+serial!(f::F, dest, args::Vararg{Any, N}) where {F, N} = broadcast!(f, dest, args...)
+
+# dest .= f.(args...), whose array arguments have the shape of dest; an array in a 1-tuple goes to f whole, like one in
+# a Ref, which would be slower. On the CPU threads, in chunks of layers of at least min_chunk cells, and up to 4 per
+# thread to spread the cells above 100 °C, which cost more and lie together at the top.
+function each_cell!(f::F, dest::Array, args::Vararg{Any, N}) where {F, N}
+    n, nz = length(dest), size(dest, 3)
+    chunks = Threads.nthreads() == 1 ? 1 : clamp(n ÷ min_chunk, 1, min(4Threads.nthreads(), nz))
+    chunks == 1 && return serial!(f, dest, args...)
+    layers(a, ks) = a isa AbstractArray ? view(a, :, :, ks) : a
+    @sync for ks in Iterators.partition(1:nz, cld(nz, chunks))
+        Threads.@spawn serial!(f, view(dest, :, :, ks), map(a -> layers(a, ks), args)...)
+    end
+    return dest
+end
+each_cell!(f::F, dest, args::Vararg{Any, N}) where {F, N} = serial!(f, dest, args...)  # on the GPU
+
 # Fraction of the light passing the bottom of each cell, by Beer's law with μ at the cell's temperature T [K],
 # interpolated in μ_table from T_lo in steps of ΔT; ablated cells, NaN, are transparent. τ is work space.
 function transmission!(passed, τ, T, μ_table, T_lo, ΔT, dz)
-    τ .= ifelse.(isnan.(T), 0.0, lookup.(Ref(μ_table), (T .- T_lo) ./ ΔT .+ 1) .* dz)  # optical depth of each cell
-    cumsum!(passed, τ; dims = 3)                                                      # down to its bottom
-    map!(τ -> exp(-τ), passed, passed)
+    # The optical depth of each cell, and summed down to its bottom
+    each_cell!((T, μ) -> ifelse(isnan(T), 0.0, lookup(μ, (T - T_lo) / ΔT + 1) * dz), τ, T, (μ_table,))
+    cumsum!(passed, τ; dims = 3)
+    each_cell!(τ -> exp(-τ), passed, passed)
 end
 
 # Linear interpolation in the vector v at the fractional index x, constant beyond its ends
@@ -271,6 +294,8 @@ function run_simulation(m::Tissue, l, ::Type{A}; t_end, dt = nothing, Lz, nz, Lx
     show_frame = live ? live_timelapse(m, x, y, z, probes, t_end, T_initial) : nothing
 
     T = A(fill(T_initial + T_K, length(ix), length(iy), nz))
+    A === Array && Threads.nthreads() == 1 && length(T) >= 2min_chunk &&
+        @info "Julia is running on one thread; start it with --threads auto to use all CPU cores" maxlog = 1
     T_new = similar(T)
     T_peak = copy(T)
     Omega = zero(T)
@@ -330,11 +355,11 @@ function run_simulation(m::Tissue, l, ::Type{A}; t_end, dt = nothing, Lz, nz, Lx
 
         m.mu isa Real || transmission!(light, τ, T, μ_table, first(Ts), step(Ts), dz)
         F_total .+= F_beam
-        all(iszero, F_beam) || (Q .+= absorbed_energy.(CartesianIndices(Q), Ref(step_args)))
-        T_new .= stepped_temperature.(Ref(T), CartesianIndices(T), Ref(step_args), Val(any_ablated))
+        all(iszero, F_beam) || each_cell!(absorbed_energy, Q, Q, CartesianIndices(Q), (step_args,))
+        each_cell!(stepped_temperature, T_new, (T,), CartesianIndices(T), (step_args,), Val(any_ablated))
         T, T_new = T_new, T
-        # Ablated cells keep their damage and peak temperature. map! is faster than a broadcast on the CPU, most in 1D.
-        map!((Ω, T) -> isnan(T) ? Ω : Ω + m_step.A * exp(-Ea_R / T) * dt, Omega, Omega, T)
+        # Ablated cells keep their damage and peak temperature. The peak costs too little to gain from threads.
+        each_cell!((Ω, T) -> isnan(T) ? Ω : Ω + m_step.A * exp(-Ea_R / T) * dt, Omega, Omega, T)
         map!((Tp, T) -> ifelse(T > Tp, T, Tp), T_peak, T_peak, T)
     end
 
