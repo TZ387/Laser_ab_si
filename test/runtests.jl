@@ -104,6 +104,12 @@ end
         @test res.T[:] .- 46 ≈ [-10, -10, exact, exact] rtol = 1e-4
     end
 
+    @testset "Thermal damage" begin
+        # Tissue held at 60 °C, without a laser or conduction, accumulates Ω = A exp(-Ea/(R T)) t, eq. (10)
+        res = run_simulation(Tissue(k = 0.0), t -> 0.0; T_initial = 60.0, t_end = 1.0, dt = 1e-3, Lz = 1mm, nz = 2)
+        @test res.Omega ≈ fill(skin.A * exp(-skin.Ea / (8.314 * (60 + T_K))), 1, 1, 2) rtol = 1e-12
+    end
+
     @testset "Heat diffusion from a Gaussian beam" begin
         # A pulse delivered in the first time step
         F, w, dt = 0.05, 10µm, 0.2e-6
