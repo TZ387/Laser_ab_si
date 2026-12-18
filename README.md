@@ -319,7 +319,7 @@ To look inside a file, open it with [HDFView](https://www.hdfgroup.org/download-
 
 Julia starts with one thread unless told otherwise. With several, `run_simulation` splits each time step of a grid of 1024 cells or more into parts that the CPU cores compute at the same time, and the results are the same as on one thread, to the last digit. On a laptop with 4 cores and 8 threads, 3D simulations run 2 to 3 times faster: Example 6 takes 1.6 minutes instead of 3.2. A 1D simulation of a few hundred cells is too small to split, and runs on one thread as before. When Julia runs on one thread and the grid could be split, `run_simulation` says so, once per session.
 
-To use all threads, start Julia with `julia --project=. --threads auto`. To use them in every session, set an environment variable once for your user account; it takes effect in newly opened terminals:
+In VS Code there is nothing to do: the repository's `.vscode/settings.json` starts the Julia REPL with all threads. Elsewhere, start Julia with `julia --project=. --threads auto`. To use all threads in every session, set an environment variable once for your user account; it takes effect in newly opened terminals:
 
 ```text
 echo 'export JULIA_NUM_THREADS=auto' >> ~/.bashrc                            # Linux; ~/.zshrc on macOS
