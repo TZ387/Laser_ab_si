@@ -89,7 +89,7 @@ The scripts in [Examples/](Examples) are meant to be run and modified. Each one 
 | `E1` | $E_1$ | 0.5 | MPa | Young's modulus at small strain |
 | `E2` | $E_2$ | 48 | MPa | Young's modulus above 100 % strain |
 | `nu` | $\nu$ | 0.5 | | Poisson's ratio |
-| `sigma_c` | $\sigma_c$ | 3.7 | MPa | Ultimate tensile strength |
+| `sigma_c` | $\sigma_c$ | 3.7 | MPa | Ultimate tensile strength; at most 18.1 MPa, the highest pressure of the [model](#onset) |
 | `A` | $A$ | 3.1e98 | 1/s | Arrhenius frequency factor, for the thermal damage |
 | `Ea` | $E_a$ | 6.28e5 | J/mol | Arrhenius activation energy, for the thermal damage |
 | `rho_w` | $\rho_w$ | 1e-3 | kg/cm³ | Density of liquid water |
@@ -458,7 +458,7 @@ For skin, $c_{\rm eff}$ above $T_0$ is up to 22 % larger than $c$, mostly becaus
 
 #### Onset
 
-Ablation starts when the cavity pressure $p$ reaches the tensile strength $\sigma_c$. As $p$ increases with $T$, this happens when $T$ reaches the ablation temperature $T_{ab}$, at which $p(T_{ab}) = \sigma_c$. The code finds $T_{ab}$ once, by bisection (`ablation_temperature`); for skin it is 265 °C. The pressure (5) increases only up to $T_{\max} = \sqrt{T_0\,(T_0 + 2q_0/(c_w - c_v))}$, with $T_0$ in kelvin, which is 591 °C, where it reaches 18.1 MPa; beyond it, the falling latent heat $\bar q$ lowers it. The bisection therefore stops at $T_{\max}$, and a $\sigma_c$ above 18.1 MPa, which the pressure never reaches, is an error. The first time any part of the tissue reaches $T_{ab}$ is the onset of ablation, `t_ablation`. With `stop_at_ablation = true` the simulation stops there, as in the paper, whose program "can not" treat the ablation itself. Otherwise the ablated tissue is removed.
+Ablation starts when the cavity pressure $p$ reaches the tensile strength $\sigma_c$. The pressure (5) increases with $T$ up to $T_{\max} = \sqrt{T_0\,(T_0 + 2q_0/(c_w - c_v))}$, with $T_0$ in kelvin, which is 591 °C, where it reaches 18.1 MPa; beyond it, the falling latent heat $\bar q$ lowers it. Ablation therefore starts when $T$ reaches the ablation temperature $T_{ab}$ below $T_{\max}$, at which $p(T_{ab}) = \sigma_c$. The code finds $T_{ab}$ once, by bisection between $T_0$ and $T_{\max}$ (`ablation_temperature`); for skin it is 265 °C. A $\sigma_c$ above 18.1 MPa, which the pressure never reaches, is an error. The model does not know the critical point of water, 374 °C, above which liquid and vapour no longer coexist; it reaches that temperature at $\sigma_c$ ≈ 10 MPa, and a larger $\sigma_c$ takes it past the point where (5) describes water. The first time any part of the tissue reaches $T_{ab}$ is the onset of ablation, `t_ablation`. With `stop_at_ablation = true` the simulation stops there, as in the paper, whose program "can not" treat the ablation itself. Otherwise the ablated tissue is removed.
 
 #### Removal of the ablated tissue
 
@@ -603,7 +603,7 @@ the 3D form of (13). This is roughly the time heat needs to diffuse across one c
 - The surface cell, with one neighbour in depth and the air above, has the shorter limit only when $h > 2k/\Delta z$, which is 84 W/(cm²·K) at $\Delta z$ = 1 µm. At $h = \infty$ its limit is $\rho c / [k\,(2/\Delta x^2 + 2/\Delta y^2 + 3/\Delta z^2)]$.
 - `run_simulation` stops with an error if `dt` is larger than either limit.
 - Without `dt`, `run_simulation` takes 0.9 of the limit, rounded down to two significant digits. At the limit, a zigzag in temperature from cell to cell would change sign in every step without decaying; at 0.9 of it, it shrinks by 20 % per step. Without conduction ($k = 0$, or a single cell and no air) there is no limit, and `dt` must be given.
-- The limit uses $c$, the heat capacity below 100 °C. It also holds above 100 °C, as $c_{\rm eff} \ge c$ at all temperatures for skin.
+- The limit uses $c$, the heat capacity below 100 °C. It also holds above 100 °C, as for skin $c_{\rm eff} \ge c$ up to 573 °C, the ablation temperature for $\sigma_c$ = 18.03 MPa.
 - Perfusion would shorten the limit by a fraction $\omega \rho_b c_b \Delta z^2 / (2k)$, which is $10^{-4}$ for $\omega = 2 \times 10^{-3}$ s⁻¹ and $\Delta z$ = 0.1 mm, so it is left out.
 
 ### Quantities derived from a simulation
