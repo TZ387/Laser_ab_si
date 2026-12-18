@@ -17,7 +17,10 @@ dot = flat_top(425µm)     # Profile of one dot: a disc 0.85 mm across
 pitch = 1.5mm             # Distance between neighbouring dots, in a hexagonal pattern
 centres = [((i + j / 2) * pitch, j * pitch * √3 / 2) for i in -6:6, j in -4:4]  # Centres of the pattern, one on axis
 spot = flat_top(3.5mm)    # The 7 mm spot, which holds 19 of the dots
-beam = (x, y) -> spot(x, y) * sum(dot(x - x0, y - y0) for (x0, y0) in centres)
+# let gives beam its own dot, centres and spot, which it reads about 100 times faster than the global ones
+beam = let dot = dot, centres = centres, spot = spot
+    (x, y) -> spot(x, y) * sum(dot(x - x0, y - y0) for (x0, y0) in centres)
+end
 
 res = run_simulation(tissue, laser;
     beam,
